@@ -2,7 +2,10 @@
 "use strict";
 const {useState, useEffect, useRef} = React;
 const h = React.createElement;
-const buildings = ['전체','학생회관','중앙도서관','진리관','조만식기념관','숭덕경상관','형남공학관','기타'];
+const buildings = ['전체','학생회관','중앙도서관','진리관','조만식기념관','숭덕경상관','형남공학관',
+  '베어드홀','문화관','미래관','안익태기념관','교육관','백마관','한경직기념관','벤처중소기업센터',
+  '신양관','한국기독교박물관','연구관','창신관','글로벌브레인홀','레지던스홀','전산관','정보과학관',
+  '웨스트민스터홀','창의관','운동장','중앙 광장','길','건물(이름 미확인)','기타'];
 const identity = (() => {
   const key = 'campus-find-owner-v1';
   let token;
@@ -52,13 +55,29 @@ function present(item) {
 const button = (text, onClick, className = 'button', props = {}) =>
   h('button', {type:'button', className, onClick, ...props}, text);
 
+function applyMapPoint(fields, point) {
+  const location = point ? window.CampusLocations.classify(point) : null;
+  return {...fields, latitude:point?.latitude ?? null, longitude:point?.longitude ?? null,
+    building:location && location.kind !== 'outside' ? location.label : fields.building};
+}
+
+function mapValidationError(fields, original = null) {
+  if (fields.latitude == null && fields.longitude == null) {
+    return !original || original.latitude != null || original.longitude != null ? '신고할 캠퍼스 내 위치를 지도에서 선택해 주세요.' : '';
+  }
+  const location = window.CampusLocations.classify(fields);
+  return !location ? '캠퍼스 경계를 확인할 수 없습니다. 새로고침 후 다시 시도해 주세요.' :
+    location.kind === 'outside' ? '캠퍼스 외부입니다. 숭실대 서울캠퍼스 내부 위치만 등록할 수 있습니다.' : '';
+}
+
 function initialReportFields(item = null) {
   const display = item ? present(item) : null;
   return {title:item?.title || '', category:item?.category || '',
     building:display?.building || '학생회관', place:display?.place || '',
     date:item ? (item.event_date || '') : today(), keywords:(item?.keywords || []).join(', '),
     description:item?.description || '', color:item?.color || '', material:item?.material || '',
-    contact:item?.contact || '', author:item?.author || '테스트 사용자'};
+    contact:item?.contact || '', author:item?.author || '테스트 사용자',
+    latitude:item?.latitude ?? null, longitude:item?.longitude ?? null};
 }
 
 function reportPayload(fields, imagePath, kind, original = null) {
@@ -72,7 +91,7 @@ function reportPayload(fields, imagePath, kind, original = null) {
     location:unchangedLocation ? original.location : (fields.building + ' ' + fields.place.trim()).trim(),
     contact:fields.contact.trim() || null, author:fields.author.trim(), event_date:fields.date || null,
     report_type:kind === '분실' ? 'lost' : 'found', status:original?.status || 'open',
-    latitude:original?.latitude ?? null, longitude:original?.longitude ?? null,
+    latitude:fields.latitude ?? null, longitude:fields.longitude ?? null,
   };
 }
 
@@ -89,10 +108,15 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
   const [fields, setFields] = useState(() => initialReportFields(item));
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [photoSource, setPhotoSource] = useState('');
   const [imagePath, setImagePath] = useState(item?.image_path || null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const selectedLocation = window.CampusLocations.classify(fields);
+  const outside = selectedLocation?.kind === 'outside';
   const fileInput = useRef(null);
+  const captureInput = useRef(null);
   useEffect(() => {
     if (!file) { setPreview(imagePath || ''); return; }
     const url = URL.createObjectURL(file);
@@ -107,14 +131,24 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
         onInput:type === 'date' ? e => setFields(prev => ({...prev, [name]:e.target.value})) : undefined,
         ...props}));
   }
-  function chooseFile(event) {
-    const next = event.target.files?.[0];
-    if (!next) return;
+  function acceptPhoto(next, source) {
+    if (!next) return false;
     if (!['image/jpeg','image/png','image/webp'].includes(next.type) || next.size > 5 * 1024 * 1024) {
       notify('JPG, PNG, WEBP 형식의 5MB 이하 사진을 선택해 주세요.');
-      event.target.value = ''; return;
+      return false;
     }
-    setFile(next); setImagePath(null);
+    setFile(next); setImagePath(null); setPhotoSource(source); setError('');
+    return true;
+  }
+  function chooseFile(event, source = 'upload') {
+    acceptPhoto(event.target.files?.[0], source);
+    event.target.value = ''; // Selecting the same file again must still trigger change.
+  }
+  function closeCamera() {setCameraOpen(false); setPending('');}
+  function cameraIcon() {
+    return h('svg', {viewBox:'0 0 24 24', width:27, height:27, fill:'none', stroke:'currentColor', strokeWidth:1.6, 'aria-hidden':true},
+      h('path', {d:'M8 5l1.5-2h5L16 5h4a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V7a2 2 0 012-2z'}),
+      h('circle', {cx:12, cy:12.5, r:4}));
   }
   async function analyze() {
     if (!file || busy) return;
@@ -136,6 +170,8 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
+    const locationError = mapValidationError(fields, item);
+    if (locationError) {setError(locationError); return;}
     const keywords = [...new Set(fields.keywords.split(',').map(x => x.trim()).filter(Boolean))];
     if (keywords.length > 20 || keywords.some(x => x.length > 50)) {
       setError('키워드는 각 50자 이내로 최대 20개까지 입력해 주세요.'); return;
@@ -168,30 +204,49 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
     item && h('p', {className:'muted'}, '현재 상태: ' + (item.status === 'resolved' ? '해결 완료' : '진행 중') + ' · 상태는 상세 화면에서 변경할 수 있어요.'),
     h('div', {className:'chips'}, ...['발견','분실'].map(k => button(k + ' 신고', () => setKind(k), 'chip ' + (kind === k ? 'selected' : ''), {key:k, disabled:Boolean(busy), 'aria-pressed':kind === k}))),
     h('form', {onSubmit:submit, className:'report-layout', 'aria-busy':Boolean(busy)},
-      h('div', null,
-        h('label', {className:'upload'}, preview ? h('img', {src:preview, alt:'선택한 물품 사진'}) :
-          h('div', null, h('strong', null, '＋'), h('p', null, '물품 사진 추가'), h('small', null, 'JPG · PNG · WEBP / 최대 5MB')),
-          h('input', {ref:fileInput, type:'file', accept:'image/jpeg,image/png,image/webp', onChange:chooseFile, disabled:Boolean(busy), 'aria-label':'물품 사진 업로드'})),
+      h('div', {className:'photo-panel'},
+        h('div', {className:'photo-heading'}, h('div', null, h('span', {className:'eyebrow'}, 'A PHOTO HELPS'), h('h2', null, '물품 사진')),
+          h('span', {className:'photo-optional'}, '선택 사항')),
+        h('div', {className:'photo-preview ' + (preview ? 'has-photo' : '')}, preview ?
+          h(React.Fragment, null, h('img', {src:preview, alt:'선택한 물품 사진'}),
+            h('span', {className:'photo-source'}, photoSource === 'camera' ? '촬영한 사진' : file ? '업로드한 사진' : '등록된 사진')) :
+          h('div', {className:'photo-empty'}, cameraIcon(), h('strong', null, kind === '발견' ? '발견한 순간을 담아 주세요' : '찾고 있는 물품의 사진을 남겨 주세요'),
+            h('p', null, '바로 촬영하거나 가지고 있는 사진을 선택할 수 있어요.'))),
+        h('div', {className:'photo-methods'},
+          button(h(React.Fragment, null, cameraIcon(), h('span', null, h('strong', null, preview ? '다시 촬영' : '사진 촬영'), h('small', null, '카메라로 바로 찍기'))),
+            () => {setPending('camera'); setCameraOpen(true);}, 'photo-method primary', {disabled:Boolean(busy), 'aria-label':preview ? '다시 촬영' : '사진 촬영'}),
+          button(h(React.Fragment, null, h('span', {className:'photo-upload-icon', 'aria-hidden':true}, '＋'),
+            h('span', null, h('strong', null, '사진 업로드'), h('small', null, '기존 사진 선택'))),
+            () => fileInput.current?.click(), 'photo-method', {disabled:Boolean(busy), 'aria-label':'사진 업로드'})),
+        h('input', {ref:fileInput, className:'photo-input', type:'file', accept:'image/jpeg,image/png,image/webp', onChange:event => chooseFile(event), disabled:Boolean(busy), 'aria-label':'물품 사진 업로드'}),
+        h('input', {ref:captureInput, className:'photo-input', type:'file', accept:'image/*', capture:'environment', onChange:event => chooseFile(event,'camera'), disabled:Boolean(busy) && busy !== 'camera', 'aria-label':'휴대폰 카메라 촬영'}),
+        h('p', {className:'photo-note'}, 'JPG · PNG · WEBP / 최대 5MB · 사진 없이 직접 입력도 가능해요.'),
         h('div', {className:'form-actions'}, button(busy === 'analyze' ? '사진 분석 중…' : 'AI로 특징 채우기', analyze, 'button secondary', {disabled:!file || Boolean(busy)}),
-          (file || imagePath) && button('사진 삭제', () => {setFile(null); setImagePath(null); if (fileInput.current) fileInput.current.value = '';}, 'text-button', {disabled:Boolean(busy)})),
-        h('p', {className:'photo-note'}, '사진 없이도 직접 입력해서 등록할 수 있어요.'),
+          (file || imagePath) && button('사진 삭제', () => {setFile(null); setImagePath(null); setPhotoSource('');}, 'text-button', {disabled:Boolean(busy)})),
         h('div', {className:'info-box', role:'status'}, busy === 'analyze' ? '사진에서 물품의 특징을 확인하고 있어요. 잠시만 기다려 주세요.' :
-          item && imagePath === item.image_path && !file ? '기존 사진을 유지합니다. 새 사진을 선택하면 교체할 수 있어요.' :
-          imagePath ? '사진이 준비되었습니다. 분석된 내용은 아래에서 자유롭게 수정할 수 있어요.' : '사진을 선택하고 AI 분석을 누르면 물품 종류, 색상과 키워드를 제안해 드려요.')),
+          item && imagePath && imagePath === item.image_path && !file ? '기존 사진을 유지합니다. 촬영하거나 새 사진을 선택하면 교체할 수 있어요.' :
+          imagePath ? '사진이 준비되었습니다. 분석된 내용은 아래에서 자유롭게 수정할 수 있어요.' : '촬영하거나 사진을 선택한 뒤 AI 분석을 누르면 물품 종류, 색상과 키워드를 제안해 드려요.'),
+        cameraOpen && h(window.CameraCapture, {onClose:closeCamera,
+          onCaptured:photo => {if (acceptPhoto(photo,'camera')) closeCamera();},
+          onNativeCapture:() => {closeCamera(); captureInput.current.click();}})),
       h('div', {className:'form-fields'},
         field('물품 이름 *', 'title', 'text', {required:true, maxLength:100, placeholder:'예: 이어폰 케이스'}),
         h('div', {className:'form-row'}, field('물품 종류 *', 'category', 'text', {required:true, maxLength:50, placeholder:'예: 지갑, 이어폰, 우산'}),
           field((kind === '발견' ? '발견 날짜' : '분실 날짜') + (item ? '' : ' *'), 'date', 'date', {required:!item, max:today()})),
-        h('label', {className:'field'}, kind === '발견' ? '발견 건물 *' : '예상 분실 건물 *',
-          h('select', {name:'building', 'aria-label':kind === '발견' ? '발견 건물 *' : '예상 분실 건물 *', value:fields.building, onChange:e => setFields(prev => ({...prev, building:e.target.value}))}, ...buildings.slice(1).map(b => h('option', {key:b, value:b}, b)))),
+        h('label', {className:'field'}, kind === '발견' ? '발견 장소 *' : '예상 분실 장소 *',
+          h('select', {name:'building', 'aria-label':kind === '발견' ? '발견 장소 *' : '예상 분실 장소 *', value:fields.building,
+            disabled:fields.latitude != null && !outside, onChange:e => setFields(prev => ({...prev, building:e.target.value}))}, ...buildings.slice(1).map(b => h('option', {key:b, value:b}, b)))),
+        h('p', {className:'field-hint'}, '지도 위치를 선택하면 건물 이름 또는 운동장·중앙 광장·길이 자동으로 입력됩니다.'),
         field('상세 위치' + (item ? '' : ' *'), 'place', 'text', {required:!item, maxLength:item ? 200 : 120, placeholder:'예: 2층 휴게 공간 테이블'}),
+        h(window.CampusMap, {value:fields, disabled:Boolean(busy), required:!item || item.latitude != null || item.longitude != null,
+          onChange:point => {setFields(prev => applyMapPoint(prev, point)); setError('');}}),
         h('div', {className:'form-row'}, field('색상', 'color', 'text', {maxLength:50, placeholder:'예: 검정'}), field('재질', 'material', 'text', {maxLength:100, placeholder:'예: 가죽'})),
         field('키워드', 'keywords', 'text', {maxLength:1000, placeholder:'색상, 재질, 특징 (쉼표로 구분)'}),
         h('label', {className:'field'}, '기타 설명', h('textarea', {name:'description', value:fields.description, onChange:e => setFields(prev => ({...prev, description:e.target.value})), rows:4, maxLength:3000, placeholder:'공개 가능한 특징이나 보관 장소를 적어 주세요.'})),
         h('div', {className:'form-row'}, field('작성자 *', 'author', 'text', {required:true, maxLength:50}), field('연락처' + (item ? '' : ' *'), 'contact', 'text', {required:!item, maxLength:200, placeholder:'연락 가능한 이메일 등'})),
         h('p', {className:'muted'}, '연락처는 물품 상세 화면에 표시됩니다. 공개 가능한 연락용 이메일 등을 입력해 주세요.'),
         error && h('div', {className:'info-box error-box', role:'alert'}, error),
-        h('button', {type:'submit', className:'button full', disabled:Boolean(busy)}, busy === 'save' ? '저장 중…' : item ? '수정 내용 저장' : '등록하기 ↗'))));
+        h('button', {type:'submit', className:'button full', disabled:Boolean(busy) || outside}, outside ? '캠퍼스 외부 · 등록 불가' : busy === 'save' ? '저장 중…' : item ? '수정 내용 저장' : '등록하기 ↗'))));
 }
 
 function Detail({item, onClose, onDeleted, onEdit, onUpdated, onBusy, notify}) {
@@ -207,7 +262,7 @@ function Detail({item, onClose, onDeleted, onEdit, onUpdated, onBusy, notify}) {
     function keydown(event) {
       if (event.key === 'Escape' && !busyRef.current) onClose();
       if (event.key !== 'Tab') return;
-      const nodes = [...dialog.current.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled)')];
+      const nodes = [...dialog.current.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),[tabindex="0"]')].filter(node => node.getClientRects().length);
       const first = nodes[0], last = nodes[nodes.length - 1];
       if (event.shiftKey && document.activeElement === first) {event.preventDefault(); last?.focus();}
       else if (!event.shiftKey && document.activeElement === last) {event.preventDefault(); first?.focus();}
@@ -249,6 +304,7 @@ function Detail({item, onClose, onDeleted, onEdit, onUpdated, onBusy, notify}) {
           ['특징', item.keywords.join(', ') || '미입력'], ['설명', item.description || '미입력'],
           ['작성자', item.author], ['연락처', item.contact || '등록된 연락처가 없습니다.'],
         ].map(([term, value]) => h('div', {key:term}, h('dt', null, term), h('dd', null, value)))),
+        h(window.CampusMap, {key:item.id, value:item, readOnly:true}),
         h('div', {className:'info-box'}, '연락처로 문의하고, 공개되지 않은 물품 특징을 확인한 뒤 인계해 주세요.'),
         error && h('div', {className:'info-box error-box', role:'alert'}, error),
         item.is_mine && !confirmDelete && h('div', {className:'dialog-actions'},

@@ -61,6 +61,9 @@ def main():
     assert b"/assets/js/app.js" in request("/")
     assert b"function App" in request("/assets/js/app.js")
     assert b"CampusMap" in request("/assets/js/campus-map.js")
+    assert b"CameraCapture" in request("/assets/js/photo-capture.js")
+    assert b"CampusLocations" in request("/assets/js/campus-locations.js")
+    assert json.loads(request('/api/campus'))['type'] == 'FeatureCollection'
     assert b"Leaflet" in request("/assets/vendor/leaflet/leaflet.js")
     assert b"leaflet-container" in request("/assets/vendor/leaflet/leaflet.css")
     assert request("/assets/vendor/leaflet/images/marker-icon.png").startswith(b"\x89PNG")

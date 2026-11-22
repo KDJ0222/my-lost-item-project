@@ -1,0 +1,188 @@
+[
+  {
+    "latitude": 37.4962775,
+    "longitude": 126.9542952,
+    "kind": "building",
+    "label": "문화관"
+  },
+  {
+    "latitude": 37.4977525,
+    "longitude": 126.956984,
+    "kind": "building",
+    "label": "교육관"
+  },
+  {
+    "latitude": 37.4977649,
+    "longitude": 126.9562077,
+    "kind": "building",
+    "label": "백마관"
+  },
+  {
+    "latitude": 37.495592,
+    "longitude": 126.9606016,
+    "kind": "building",
+    "label": "글로벌브레인홀"
+  },
+  {
+    "latitude": 37.4957793,
+    "longitude": 126.9601255,
+    "kind": "building",
+    "label": "창신관"
+  },
+  {
+    "latitude": 37.4960938,
+    "longitude": 126.9591913,
+    "kind": "building",
+    "label": "연구관"
+  },
+  {
+    "latitude": 37.495301,
+    "longitude": 126.9598575,
+    "kind": "building",
+    "label": "전산관"
+  },
+  {
+    "latitude": 37.4954573,
+    "longitude": 126.9586376,
+    "kind": "building",
+    "label": "미래관"
+  },
+  {
+    "latitude": 37.4949414,
+    "longitude": 126.9605278,
+    "kind": "building",
+    "label": "레지던스홀"
+  },
+  {
+    "latitude": 37.4956045,
+    "longitude": 126.9563078,
+    "kind": "building",
+    "label": "형남공학관"
+  },
+  {
+    "latitude": 37.4962394,
+    "longitude": 126.9565914,
+    "kind": "building",
+    "label": "베어드홀"
+  },
+  {
+    "latitude": 37.4954583,
+    "longitude": 126.957125,
+    "kind": "building",
+    "label": "한국기독교박물관"
+  },
+  {
+    "latitude": 37.4953763,
+    "longitude": 126.957689,
+    "kind": "building",
+    "label": "한경직기념관"
+  },
+  {
+    "latitude": 37.4974348,
+    "longitude": 126.9577176,
+    "kind": "building",
+    "label": "벤처중소기업센터"
+  },
+  {
+    "latitude": 37.4960604,
+    "longitude": 126.9585965,
+    "kind": "building",
+    "label": "중앙도서관"
+  },
+  {
+    "latitude": 37.4959832,
+    "longitude": 126.9581693,
+    "kind": "building",
+    "label": "신양관"
+  },
+  {
+    "latitude": 37.4967979,
+    "longitude": 126.9578534,
+    "kind": "building",
+    "label": "조만식기념관"
+  },
+  {
+    "latitude": 37.4966781,
+    "longitude": 126.9584738,
+    "kind": "building",
+    "label": "웨스트민스터홀"
+  },
+  {
+    "latitude": 37.4968208,
+    "longitude": 126.9574714,
+    "kind": "building",
+    "label": "진리관"
+  },
+  {
+    "latitude": 37.4968043,
+    "longitude": 126.9562873,
+    "kind": "building",
+    "label": "학생회관"
+  },
+  {
+    "latitude": 37.4967659,
+    "longitude": 126.9547181,
+    "kind": "building",
+    "label": "숭덕경상관"
+  },
+  {
+    "latitude": 37.4945362,
+    "longitude": 126.9591158,
+    "kind": "building",
+    "label": "창의관"
+  },
+  {
+    "latitude": 37.4956684,
+    "longitude": 126.9552713,
+    "kind": "building",
+    "label": "안익태기념관"
+  },
+  {
+    "latitude": 37.4943497,
+    "longitude": 126.9597585,
+    "kind": "building",
+    "label": "정보과학관"
+  },
+  {
+    "latitude": 37.49731,
+    "longitude": 126.95609,
+    "kind": "field",
+    "label": "운동장"
+  },
+  {
+    "latitude": 37.49644,
+    "longitude": 126.9574,
+    "kind": "square",
+    "label": "중앙 광장"
+  },
+  {
+    "latitude": 37.496,
+    "longitude": 126.957,
+    "kind": "road",
+    "label": "길"
+  },
+  {
+    "latitude": 37.4947,
+    "longitude": 126.9593,
+    "kind": "building",
+    "label": "창의관"
+  },
+  {
+    "latitude": 37.49453,
+    "longitude": 126.9598,
+    "kind": "building",
+    "label": "정보과학관"
+  },
+  {
+    "latitude": 37.5,
+    "longitude": 126.95,
+    "kind": "outside",
+    "label": "캠퍼스 외부"
+  },
+  {
+    "latitude": 37.4978,
+    "longitude": 126.954,
+    "kind": "outside",
+    "label": "캠퍼스 외부"
+  }
+]

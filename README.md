@@ -14,8 +14,10 @@ FastAPI와 SQLite로 분실·습득 신고를 저장하고, Gemini로 사진의 
 이전 로컬 저장 데모가 열리므로, 위 서버 주소를 사용하세요.
 
 1. 홈에서 실제 DB 목록을 조회하고 이름·키워드·장소로 검색합니다. 건물과 신고 유형을 함께 필터링할 수 있습니다.
-2. 발견/분실 신고에서 사진을 선택하고 **AI로 특징 채우기**를 누르면 분석 결과를 입력란에 채웁니다.
-3. 내용을 확인·수정하고 날짜·장소·작성자·연락처를 입력해 저장합니다. 사진이나 AI 분석 없이 수동 등록도 가능합니다.
+2. 발견/분실 신고에서 **사진 촬영**으로 바로 찍거나 **사진 업로드**로 기존 사진을 선택합니다.
+   촬영 화면에서 다시 찍기·이 사진 사용을 선택하고, **AI로 특징 채우기**를 누르면 분석 결과를 입력란에 채웁니다.
+3. 내용을 확인·수정하고 날짜·장소·작성자·연락처와 지도 위치를 입력해 저장합니다. 사진이나 AI 분석 없이 수동 등록도 가능합니다.
+   지도에서 교내 위치를 고르면 건물 이름 또는 운동장·중앙 광장·길이 자동으로 입력됩니다. 캠퍼스 외부는 등록할 수 없습니다.
 4. **내 정보**에서는 같은 브라우저에서 등록한 물품을 확인합니다. 카드를 열면 **신고 수정**으로 내용을 변경하거나 자신의 신고를 삭제할 수 있습니다.
 5. 물건을 찾거나 돌려주면 **해결 완료로 표시**를 누릅니다. 잘못 처리했으면 **진행 중으로 되돌리기**로 복구합니다.
    홈과 내 정보의 **처리 상태** 필터에서 전체·진행 중·해결 완료를 선택할 수 있습니다.
@@ -151,7 +153,7 @@ JSON 구조화 출력을 사용합니다. `.env`와 업로드 파일, 로컬 DB�
 | `contact` | 예 | 연락 가능한 이메일·전화번호 등, 최대 200자 |
 | `author` | 예 | 작성자 표시 이름, 최대 50자 |
 | `report_type` | 아니오 | `found`(기본) 또는 `lost` |
-| `latitude`, `longitude` | 아니오 | 좌표는 둘을 함께 입력 |
+| `latitude`, `longitude` | 예 | 숭실대 서울캠퍼스 내부 좌표를 둘 다 입력 |
 | `event_date` | 아니오 | 발견·분실 날짜 (`YYYY-MM-DD`) |
 | `title`, `category`, `description` | 아니오 | 입력하면 해당 AI 제안보다 우선 적용 |
 
@@ -163,6 +165,8 @@ curl.exe -X POST http://127.0.0.1:8000/api/items/report `
   -F "location=중앙도서관 1층" `
   -F "contact=test@example.com" `
   -F "author=테스트 사용자" `
+  -F "latitude=37.4962342" `
+  -F "longitude=126.9585774" `
   -F "report_type=found"
 ```
 
@@ -186,6 +190,8 @@ curl.exe -X POST http://127.0.0.1:8000/api/items/report `
   "description": "도서관 1층에서 발견",
   "keywords": ["지갑", "검정", "가죽"],
   "location": "중앙도서관 1층",
+  "latitude": 37.4962342,
+  "longitude": 126.9585774,
   "author": "테스트 사용자",
   "contact": "test@example.com",
   "report_type": "found",
@@ -214,6 +220,8 @@ form.append("file", fileInput.files[0]);
 form.append("location", "중앙도서관 1층");
 form.append("contact", "test@example.com");
 form.append("author", "테스트 사용자");
+form.append("latitude", "37.4962342");
+form.append("longitude", "126.9585774");
 const response = await fetch("http://127.0.0.1:8000/api/items/report", {
   method: "POST",
   body: form,
@@ -268,11 +276,11 @@ AI 오류·응답 검증, 실패 시 파일 정리, 기존 SQLite 스키마 변�
 홈 및 로컬 정적 파일, 발견·분실 날짜, 브라우저별 소유 구분과 수정·삭제 권한도 검증합니다.
 상태 변경·되돌리기, 상태 변경 시 내용 보존, 다른 브라우저의 상태 변경 차단, 복합 상태 필터도 검증합니다.
 
-Node.js가 설치된 환경에서는 수정 요청 생성 로직을 추가로 검사할 수 있습니다.
+Node.js가 설치된 환경에서는 수정 요청과 지도 위치 선택 로직을 추가로 검사할 수 있습니다.
 이 검사는 사진·좌표·상태 보존, 기존 장소 유지, 누락된 날짜·연락처 보존 등을 확인하며 서버나 API 키를 사용하지 않습니다.
 
 ```powershell
-node --test tests/test_ui_logic.cjs
+node --test tests/test_ui_logic.cjs tests/test_map_ui.cjs tests/test_campus_locations.cjs tests/test_camera.cjs
 ```
 
 실제 DB와 분리한 브라우저 검증용 화면을 띄우려면 다음 명령을 사용합니다.
@@ -309,9 +317,38 @@ services/access.py      공용 접속 비밀번호 보호
 templates/index.html    실제 웹사이트 시작 페이지
 static/css/             팀원 디자인 및 연결 화면 스타일
 static/js/app.js        화면과 API 연결
-static/vendor/          React 18.3.1 및 MIT 라이선스
+static/vendor/          React 18.3.1 및 Leaflet 1.9.4, 각 라이선스
 tests/                  외부 API 호출 없는 통합·단위 테스트
 Dockerfile              운영용 컨테이너 이미지
 compose.yaml            영구 볼륨을 사용하는 로컬/서버 실행
 docs/DEPLOYMENT.md       클라우드 선택 전 공통 배포 준비 안내
+docs/MAP_INTEGRATION.md  팀원 지도 코드 연결 범위·검증·업로드 파일
 ```
+
+## 신고 지도 연결
+
+팀원이 작성한 `static/map_test.html`의 지도 클릭·핀 이동·현재 위치 선택 방식을
+신고 등록·수정과 상세 화면에 연결했습니다. 선택한 좌표는 기존 API의 `latitude`,
+`longitude`로 저장하며 수정 화면에서 유지·변경할 수 있습니다. 새 신고에는 교내 지도 위치가 필수입니다.
+위치를 초기화하면 다른 교내 위치를 다시 선택해야 저장할 수 있습니다.
+건물 이름 또는 운동장·중앙 광장·길이 자동으로 입력되고, 외부 위치는 화면과 서버에서 등록을 차단합니다.
+건물·상세 위치 입력은 유지합니다. 층수·호실과 발견 장소는 직접 확인해 주세요.
+
+현재 위치는 버튼을 누른 뒤에만 요청합니다. 권한을 거부해도 지도를 눌러 선택할 수 있으며,
+현재 위치 기능은 HTTPS 또는 localhost에서 사용합니다. 좌표는 신고를 저장하면 공개됩니다.
+좌표가 없는 기존 신고에는 위치 미등록 안내를 표시합니다.
+
+Leaflet 코드·스타일·핀 이미지·라이선스는 `static/vendor/leaflet/`에 포함합니다.
+지도 배경은 OpenStreetMap 서버에서 받아오므로 인터넷 연결이 필요합니다.
+공개 지도 도형으로 교내 장소를 판별하며 사진 촬영 위치를 인증하는 기능은 아닙니다.
+우편 주소 변환·거리순 검색·길찾기·여러 신고 지도 표시는 포함하지 않습니다.
+데이터 범위·기존 API 변경·이번 업로드 목록은 [교내 장소 안내](docs/CAMPUS_LOCATION.md)에 정리했습니다.
+자세한 연결 내용과 GitHub 업로드 목록은 [지도 연결 안내](docs/MAP_INTEGRATION.md)를 참고하세요.
+
+## 현장 사진 촬영
+
+`사진 촬영`은 브라우저 카메라 미리보기와 재촬영·선택 기능을 제공합니다. 음성은 요청하지 않으며,
+촬영·취소·화면 종료 때 카메라를 끕니다. 촬영 사진은 JPG로 준비해 기존 AI 분석과 신고 저장을 사용합니다.
+실시간 촬영에는 HTTPS 또는 localhost와 카메라 허용이 필요합니다. 촬영 화면의 휴대폰 카메라 앱 입력과
+기존 사진 업로드도 함께 제공합니다. 상세 사용 방법·기기별 조건·합성 영상 검증과 업로드 목록은
+[촬영 기능 안내](docs/CAMERA_CAPTURE.md)에 정리했습니다.

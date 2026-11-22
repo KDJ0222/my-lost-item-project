@@ -3,11 +3,13 @@
 Run: python -m scripts.preview_qa
 """
 
+import argparse
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from PIL import Image, ImageDraw
+from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 import uvicorn
@@ -15,9 +17,13 @@ import uvicorn
 from database import initialize_database
 from main import create_app
 from models import Item
+from config import BASE_DIR
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--fake-camera', action='store_true', help='Use synthetic video instead of any real camera for UI checks')
+    args = parser.parse_args()
     with TemporaryDirectory(prefix="campus-find-qa-") as directory:
         root = Path(directory)
         static_dir = root / "static"
@@ -43,7 +49,21 @@ def main():
             db.commit()
         print(f"QA sample image: {sample}", flush=True)
         print("Disposable preview: http://127.0.0.1:8001/", flush=True)
-        uvicorn.run(create_app(db_engine=engine, static_dir=static_dir), host="127.0.0.1", port=8001)
+        app = create_app(db_engine=engine, static_dir=static_dir)
+        if args.fake_camera:
+            @app.get('/qa/fake-camera.js', include_in_schema=False)
+            def fake_camera_script():
+                return FileResponse(BASE_DIR / 'tests/fixtures/fake-camera.js', media_type='application/javascript')
+
+            @app.middleware('http')
+            async def synthetic_camera_page(request, call_next):
+                if request.url.path == '/':
+                    html = (BASE_DIR / 'templates/index.html').read_text(encoding='utf-8')
+                    html = html.replace('<script defer src="/assets/js/photo-capture.js', '<script src="/qa/fake-camera.js"></script>\n  <script defer src="/assets/js/photo-capture.js')
+                    return HTMLResponse(html)
+                return await call_next(request)
+            print('Camera QA: SYNTHETIC VIDEO ONLY; no real camera or microphone.', flush=True)
+        uvicorn.run(app, host="127.0.0.1", port=8001)
 
 
 if __name__ == "__main__":

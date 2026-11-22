@@ -11,10 +11,13 @@ def test_home_serves_supplied_design_and_local_assets(client):
     response = client.get('/')
     assert response.status_code == 200
     assert '캠퍼스 찾음' in response.text
-    for asset in ('css/site.css', 'css/integration.css', 'js/app.js',
+    for asset in ('css/site.css', 'css/integration.css', 'js/app.js', 'js/photo-capture.js',
                   'vendor/react.production.min.js', 'vendor/react-dom.production.min.js'):
         assert client.get('/assets/' + asset).status_code == 200
     assert 'esm.sh' not in response.text
+    assert '/assets/js/photo-capture.js' in response.text
+    assert 'fake-camera' not in response.text
+    assert client.get('/qa/fake-camera.js').status_code == 404
 
 
 def test_browser_identity_and_event_date_round_trip(client, payload):
