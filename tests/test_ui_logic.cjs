@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
-const {test} = require('node:test');
+const {test, before} = require('node:test');
 const vm = require('node:vm');
 
 // Run pure request-building functions with no browser, network, or API key.
@@ -9,7 +9,10 @@ const context = vm.createContext({
   React:{createElement:() => ({}), useState(){}, useEffect(){}, useRef(){}, Component:class {}},
   ReactDOM:{createRoot:() => ({render(){}})},
   localStorage:{getItem:() => 'a'.repeat(64)}, document:{getElementById:() => ({})},
+  window:{}, fetch:async () => ({ok:true, json:async () => JSON.parse(readFileSync(join(__dirname, '../resources/soongsil-campus.geojson'), 'utf8'))}),
 });
+vm.runInContext(readFileSync(join(__dirname, '../static/js/campus-locations.js'), 'utf8'), context);
+before(async () => {await context.window.CampusLocations.load();});
 vm.runInContext(readFileSync(join(__dirname, '../static/js/app.js'), 'utf8'), context);
 const plain = value => JSON.parse(JSON.stringify(value));
 const original = {
@@ -86,4 +89,26 @@ test('editing a map point replaces both coordinates and clearing it does not res
   assert.equal(cleared.latitude, null);
   assert.equal(cleared.longitude, null);
   assert.equal(cleared.location, original.location);
+});
+
+test('map choice fills the exact building or outdoor label without changing detail text', () => {
+  const fields = context.initialReportFields();
+  fields.place = '1층 안내 데스크';
+  for (const point of [{latitude:37.4962342,longitude:126.9585774,label:'중앙도서관'},
+    {latitude:37.49731,longitude:126.95609,label:'운동장'},
+    {latitude:37.49644,longitude:126.9574,label:'중앙 광장'},
+    {latitude:37.496,longitude:126.957,label:'길'}]) {
+    const selected = context.applyMapPoint(fields,point);
+    assert.equal(selected.building,point.label);
+    assert.equal(selected.place,fields.place);
+    assert.equal(context.mapValidationError(selected),'');
+  }
+});
+
+test('form blocks outside or missing coordinates and permits unmapped legacy edits', () => {
+  const fields = context.initialReportFields();
+  assert.match(context.mapValidationError(fields), /지도에서 선택/);
+  assert.match(context.mapValidationError({...fields,latitude:37.5,longitude:126.95}), /캠퍼스 외부/);
+  assert.equal(context.mapValidationError(fields,{latitude:null,longitude:null}),'');
+  assert.match(context.mapValidationError(fields,original), /지도에서 선택/);
 });

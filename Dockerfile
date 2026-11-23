@@ -17,6 +17,7 @@ RUN pip install --no-cache-dir -r requirements-production.txt \
 COPY main.py config.py database.py models.py schemas.py ./
 COPY routers/ ./routers/
 COPY services/ ./services/
+COPY resources/ ./resources/
 COPY templates/index.html ./templates/index.html
 COPY static/css/ ./static/css/
 COPY static/js/ ./static/js/

@@ -8,7 +8,7 @@ def test_report_coordinates_create_move_and_remove(client, payload):
     assert created.status_code == 201
     path = f"/api/items/{created.json()['id']}"
     assert client.get(path).json()['latitude'] == 37.4966
-    for latitude, longitude in [(0, 0), (37.497, 126.955), (None, None)]:
+    for latitude, longitude in [(37.497, 126.955), (37.496, 126.957)]:
         response = client.put(path, headers=OWNER, json={
             **payload, 'latitude':latitude, 'longitude':longitude,
         })
@@ -16,6 +16,10 @@ def test_report_coordinates_create_move_and_remove(client, payload):
         stored = client.get(path, headers=OWNER).json()
         assert (stored['latitude'], stored['longitude']) == (latitude, longitude)
         assert stored['location'] == payload['location']
+    for latitude, longitude in [(0, 0), (None, None)]:
+        response = client.put(path, headers=OWNER, json={**payload, 'latitude':latitude, 'longitude':longitude})
+        assert response.status_code == 422
+        assert client.get(path).json()['latitude'] == 37.496
 
 
 def test_map_assets_are_served_locally(client):
@@ -26,4 +30,7 @@ def test_map_assets_are_served_locally(client):
         response = client.get('/assets/vendor/leaflet/' + name)
         assert response.status_code == 200
         assert response.content
-    assert client.get('/assets/js/campus-map.js').status_code == 200
+    for name in ('campus-map.js', 'campus-locations.js'):
+        response = client.get('/assets/js/' + name)
+        assert response.status_code == 200
+        assert response.content

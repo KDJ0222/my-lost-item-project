@@ -103,6 +103,7 @@ def test_report_ai_failure_leaves_no_record_or_file(client, png, monkeypatch):
     monkeypatch.setattr(items, "analyze_image", Mock(side_effect=HTTPException(502, "AI 실패")))
     response = client.post("/api/items/report", data={
         "location": "도서관", "contact": "test@example.com", "author": "테스터",
+        "latitude":"37.4962342", "longitude":"126.9585774",
     }, files={"file": ("item.png", png, "image/png")})
     assert response.status_code == 502
     assert client.get("/api/items").json() == []
@@ -117,6 +118,7 @@ def test_report_database_failure_removes_new_file(client, png, monkeypatch):
     try:
         response = client.post("/api/items/report", data={
             "location": "도서관", "contact": "test@example.com", "author": "테스터",
+            "latitude":"37.4962342", "longitude":"126.9585774",
         }, files={"file": ("item.png", png, "image/png")})
         assert response.status_code == 500
         session.rollback.assert_called_once()

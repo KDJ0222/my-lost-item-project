@@ -57,12 +57,24 @@ class ItemCreate(BaseModel):
         return self
 
 
+class ItemRegistration(ItemCreate):
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+
+
+class CampusLocation(BaseModel):
+    kind: Literal["building", "field", "square", "road", "outside"]
+    label: str
+    feature_id: str | None = None
+
+
 class ItemRead(ItemCreate):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     created_at: datetime
     is_mine: bool = False
+    campus_location: CampusLocation | None = None
 
     @field_validator("created_at")
     @classmethod

@@ -5,7 +5,8 @@ from typing import Annotated
 from fastapi import Header, HTTPException
 
 from models import Item
-from schemas import ItemRead
+from schemas import CampusLocation, ItemRead
+from services.campus import classify_location
 
 
 OwnerToken = Annotated[str | None, Header(alias="X-Owner-Token", min_length=32, max_length=128)]
@@ -25,4 +26,7 @@ def require_owner(item: Item, token: str | None):
 
 
 def item_response(item: Item, token: str | None) -> ItemRead:
-    return ItemRead.model_validate(item).model_copy(update={"is_mine": owns_item(item, token)})
+    result = ItemRead.model_validate(item)
+    location = classify_location(item.latitude, item.longitude)
+    return result.model_copy(update={"is_mine": owns_item(item, token),
+                                    "campus_location":CampusLocation(**location) if location else None})

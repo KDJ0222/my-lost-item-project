@@ -31,5 +31,6 @@ def payload():
     return {
         "title": "검정 지갑", "category": "지갑", "location": "중앙도서관",
         "author": "테스트 사용자", "contact": "test@example.com",
+        "latitude":37.4962342, "longitude":126.9585774,
         "keywords": ["가죽", "카드수납"], "report_type": "found",
     }

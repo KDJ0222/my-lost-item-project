@@ -9,7 +9,7 @@ def test_resolve_and_reopen_change_only_status(client, payload, png):
     image_path = client.post('/api/images', files={'file':('wallet.png', png, 'image/png')}).json()['image_path']
     saved = client.post('/api/items', headers=OWNER, json={
         **payload, 'image_path':image_path, 'event_date':'2026-11-16',
-        'latitude':37.5, 'longitude':126.9, 'description':'원래 설명',
+        'latitude':37.4962342, 'longitude':126.9585774, 'description':'원래 설명',
     }).json()
     path = f"/api/items/{saved['id']}/status"
     for status in ('resolved', 'open'):

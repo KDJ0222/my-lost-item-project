@@ -15,7 +15,8 @@ from sqlalchemy.orm import sessionmaker
 
 from config import BASE_DIR, Settings, get_settings, validate_production
 from database import engine, initialize_database
-from routers import ai_vision, items
+from routers import ai_vision, items, campus
+from services.campus import campus_data
 from services.access import install_access_gate
 
 
@@ -28,6 +29,7 @@ def create_app(*, db_engine: Engine = engine, static_dir: Path | None = None, se
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         validate_production(settings)
+        campus_data()
         app.state.upload_dir.mkdir(parents=True, exist_ok=True)
         initialize_database(db_engine)
         try:
@@ -52,6 +54,7 @@ def create_app(*, db_engine: Engine = engine, static_dir: Path | None = None, se
     )
     app.include_router(items.router)
     app.include_router(ai_vision.router)
+    app.include_router(campus.router)
     app.mount("/static/uploads", StaticFiles(directory=str(app.state.upload_dir), check_dir=False), name="uploads")
     for directory in ("css", "js", "vendor"):
         app.mount(f"/assets/{directory}", StaticFiles(directory=str(STATIC_DIR / directory)), name=f"assets_{directory}")

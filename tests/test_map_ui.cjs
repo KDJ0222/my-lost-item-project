@@ -48,6 +48,10 @@ function mountMap(options = {}) {
     },
   };
   const window = {L, isSecureContext:true, ...options.window};
+  const catalog = JSON.parse(readFileSync(join(__dirname, '../resources/soongsil-campus.geojson'), 'utf8'));
+  const resolverWindow = {};
+  vm.runInNewContext(readFileSync(join(__dirname, '../static/js/campus-locations.js'), 'utf8'), {window:resolverWindow});
+  window.CampusLocations = {getData:() => catalog, classify:point => resolverWindow.CampusLocations.classify(point, catalog)};
   const navigator = {geolocation:{getCurrentPosition(success, failure){gps.push({success, failure});}}};
   vm.runInNewContext(readFileSync(join(__dirname, '../static/js/campus-map.js'), 'utf8'), {React, window, navigator});
   props = {value:null, onChange(point) {selections.push(point); props.value = point; dirty = true;}, ...options.props};
@@ -133,4 +137,13 @@ test('detail maps are read-only and missing Leaflet is handled without accepting
   assert.match(unavailable.text(), /지도 기능을 불러오지 못했습니다/);
   unavailable.click('현재 위치 가져오기'); unavailable.unmount(); unavailable.gps[0].success(position);
   assert.equal(unavailable.selections.length, 0);
+});
+
+test('map displays the central-square label and warns for an outside point', () => {
+  const ui = mountMap({props:{value:{latitude:37.49644,longitude:126.9574}}});
+  assert.match(ui.text(), /선택한 장소: 중앙 광장/);
+  ui.event('click',{latlng:{lat:37.5,lng:126.95}});
+  assert.match(ui.text(), /캠퍼스 외부입니다/);
+  assert.match(ui.text(), /외부 위치는 등록할 수 없습니다/);
+  ui.unmount();
 });
