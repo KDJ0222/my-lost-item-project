@@ -23,6 +23,7 @@ from config import BASE_DIR
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--fake-camera', action='store_true', help='Use synthetic video instead of any real camera for UI checks')
+    parser.add_argument('--ownership', action='store_true', help='Add a disposable item with server-side ownership reference data')
     args = parser.parse_args()
     with TemporaryDirectory(prefix="campus-find-qa-") as directory:
         root = Path(directory)
@@ -47,8 +48,21 @@ def main():
                 event_date=date(2026, 11, 1),
             ) for index in range(1, 22)])
             db.commit()
+            if args.ownership:
+                from models import ItemVerification
+                from services.ownership import token_hash
+                sample_item = db.get(Item, 1)
+                sample_item.title = '1차 검증 연결 확인용 이어폰'
+                sample_item.category = '무선이어폰'
+                sample_item.owner_token_hash = token_hash('a' * 64)
+                sample_item.verification_profile = ItemVerification(profile_id='earbuds', revision=1, reference={
+                    'color':'pink','brand':'apple','material':'silicone','scratch':'yes','sticker':'no','engraving':'no',
+                })
+                db.commit()
         print(f"QA sample image: {sample}", flush=True)
         print("Disposable preview: http://127.0.0.1:8001/", flush=True)
+        if args.ownership:
+            print('Disposable ownership check: http://127.0.0.1:8001/ownership-check?item_id=1', flush=True)
         app = create_app(db_engine=engine, static_dir=static_dir)
         if args.fake_camera:
             @app.get('/qa/fake-camera.js', include_in_schema=False)

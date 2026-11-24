@@ -24,8 +24,8 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: python -m pip install -r requirements-dev.txt -c requirements-production.txt
-      - run: python -m pytest -q
-      - run: node --test tests/test_ui_logic.cjs tests/test_map_ui.cjs tests/test_campus_locations.cjs tests/test_camera.cjs
+      - run: python -m pytest tests -q
+      - run: node --test tests/test_ui_logic.cjs tests/test_map_ui.cjs tests/test_campus_locations.cjs tests/test_camera.cjs tests/test_ownership_check.cjs
 
   docker:
     needs: tests

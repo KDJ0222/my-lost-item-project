@@ -15,6 +15,7 @@ from services.gemini import analyze_image
 from services.images import read_image, save_image, validate_image_path
 from services.ownership import OwnerToken, item_response, require_owner, token_hash
 from services.campus import require_campus_coordinates
+from services.ownership_check import configure_new
 
 
 router = APIRouter(prefix="/api/items", tags=["items"])
@@ -150,7 +151,8 @@ def create_item(data: ItemRegistration, request: Request, owner_token: OwnerToke
         raise HTTPException(401, "등록하려면 브라우저 식별 정보가 필요합니다.")
     require_campus_coordinates(data.latitude, data.longitude)
     validate_image_path(data.image_path, request.app.state.upload_dir)
-    item = Item(**data.model_dump(), owner_token_hash=token_hash(owner_token))
+    item = Item(**data.model_dump(exclude={"verification"}), owner_token_hash=token_hash(owner_token))
+    configure_new(item, data.verification, owner_token)
 
     db.add(item)
     db.commit()

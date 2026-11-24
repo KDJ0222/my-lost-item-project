@@ -1,7 +1,7 @@
 from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator, model_validator
 
 
 Keyword = Annotated[str, Field(min_length=1, max_length=50)]
@@ -57,9 +57,26 @@ class ItemCreate(BaseModel):
         return self
 
 
+class VerificationSetup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    profile_id: Literal["earbuds", "wallet", "bag"]
+    answers: dict[str, StrictStr] = Field(max_length=20)
+
+
+class VerificationUpdate(VerificationSetup):
+    expected_revision: int = Field(ge=0)
+
+
+class OwnershipSubmission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    revision: int = Field(ge=1)
+    answers: dict[str, StrictStr] = Field(max_length=20)
+
+
 class ItemRegistration(ItemCreate):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
+    verification: VerificationSetup | None = None
 
 
 class CampusLocation(BaseModel):
@@ -74,6 +91,7 @@ class ItemRead(ItemCreate):
     id: int
     created_at: datetime
     is_mine: bool = False
+    ownership_check_available: bool = False
     campus_location: CampusLocation | None = None
 
     @field_validator("created_at")

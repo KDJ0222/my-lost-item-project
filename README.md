@@ -8,7 +8,23 @@ FastAPI와 SQLite로 분실·습득 신고를 저장하고, Gemini로 사진의 
 [배포 준비 가이드](docs/DEPLOYMENT.md)에 정리했습니다. 배포 서비스는 아직 확정하지 않았으며,
 현재 단계는 공통 설정을 준비한 상태입니다.
 
+제안서와 운영비 0원 조건을 검토한 [무료 우선 클라우드 배포 계획](docs/CLOUD_DEPLOYMENT_PLAN.md)도
+정리했습니다. Oracle Always Free VM을 우선 후보로 제안하며, 계정·서버 확보와 실제 배포는 아직 진행하지 않았습니다.
+
 ## 웹사이트 사용
+
+**실제 1차 소유 검증**을 서버와 DB에 연결했습니다. 신규 습득 신고 하단의 **소유 확인용 특징**을
+입력하거나, 내 물품 상세의 **소유 확인용 특징 설정**에서 기존 신고에 확인용 특징을 등록합니다.
+다른 사용자는 해당 물품 상세의 **내 물건인지 1차 검증하기**로 답변을 제출합니다.
+서버가 정답을 비교하고 결과를 저장하며, 정답은 공개 응답에 포함하지 않습니다.
+2차 검증은 준비 중입니다. 설정·API·제한 사항은 [실제 소유 검증 안내](docs/OWNERSHIP_CHECK.md)를 참고하세요.
+
+소유 확인 절차의 독립적인 UI 데모는 **<http://127.0.0.1:8000/ownership-demo>**에서 체험합니다.
+색상·브랜드·재질 등의 핵심 특징과 스크래치 등의 부가 특징을 선택해 1차 자동 비교를 체험합니다.
+핵심 특징이 모두 맞으면 2차 검증 대상으로 표시하며, 2차 검증과 실제 소유 승인은 구현하지 않았습니다.
+실제 API·DB 저장 없이 화면 안에서만 동작하며, **검증 기준·흐름도** 탭에서 판단 규칙을 확인합니다.
+자세한 시연 순서는 [소유 확인 데모 안내](docs/OWNERSHIP_DEMO.md)를 참고하세요.
+서버 없이 열어볼 수 있는 [단일 HTML 데모](output/ownership-demo.html)도 포함했습니다.
 
 서버 실행 후 **<http://127.0.0.1:8000/>**에서 엽니다. 받은 원본 HTML 파일을 직접 열면
 이전 로컬 저장 데모가 열리므로, 위 서버 주소를 사용하세요.
@@ -141,6 +157,11 @@ JSON 구조화 출력을 사용합니다. `.env`와 업로드 파일, 로컬 DB�
 | PUT | `/api/items/{id}` | 신고 전체 수정 |
 | PATCH | `/api/items/{id}/status` | 본인 신고의 처리 상태만 수정 |
 | DELETE | `/api/items/{id}` | 같은 브라우저에서 등록한 신고 삭제 |
+| GET | `/api/ownership/profiles` | 검증 문항·선택지 (정답 제외) |
+| GET / PUT | `/api/items/{id}/ownership/settings` | 등록자 전용 확인용 특징 조회·설정 |
+| GET | `/api/items/{id}/ownership/challenge` | 현재 검증 질문·버전 조회 |
+| POST | `/api/items/{id}/ownership/check` | 답변을 서버에서 검증하고 결과 저장 |
+| GET | `/api/items/{id}/ownership/latest` | 현재 브라우저의 최근 결과 조회 |
 
 ### 사진과 신고를 한 번에 등록
 
@@ -266,7 +287,7 @@ GET /api/items?keyword=가죽&location=도서관&report_type=found&status=open&o
 
 ```powershell
 .\.venv313\Scripts\python.exe -m pip install -r requirements-dev.txt
-.\.venv313\Scripts\python.exe -m pytest -q
+.\.venv313\Scripts\python.exe -m pytest tests -q
 ```
 
 테스트는 임시 SQLite 파일과 임시 업로드 폴더를 사용합니다. 실제 Gemini 호출은 대체하므로

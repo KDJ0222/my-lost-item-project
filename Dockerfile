@@ -18,7 +18,7 @@ COPY main.py config.py database.py models.py schemas.py ./
 COPY routers/ ./routers/
 COPY services/ ./services/
 COPY resources/ ./resources/
-COPY templates/index.html ./templates/index.html
+COPY templates/index.html templates/ownership-check.html templates/ownership-demo.html ./templates/
 COPY static/css/ ./static/css/
 COPY static/js/ ./static/js/
 COPY static/vendor/ ./static/vendor/

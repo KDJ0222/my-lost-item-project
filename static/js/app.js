@@ -6,7 +6,7 @@ const buildings = ['전체','학생회관','중앙도서관','진리관','조만
   '베어드홀','문화관','미래관','안익태기념관','교육관','백마관','한경직기념관','벤처중소기업센터',
   '신양관','한국기독교박물관','연구관','창신관','글로벌브레인홀','레지던스홀','전산관','정보과학관',
   '웨스트민스터홀','창의관','운동장','중앙 광장','길','건물(이름 미확인)','기타'];
-const identity = (() => {
+const identity = window.OwnershipUI?.token || (() => {
   const key = 'campus-find-owner-v1';
   let token;
   try { token = localStorage.getItem(key); } catch (_) { /* Session-only identity below. */ }
@@ -106,6 +106,7 @@ function ItemCard({item, onOpen}) {
 
 function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null}) {
   const [fields, setFields] = useState(() => initialReportFields(item));
+  const [verification, setVerification] = useState({profile_id:'',answers:{}});
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -189,6 +190,7 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
         setImagePath(savedImage);
       }
       const payload = reportPayload(fields, savedImage, kind, item);
+      if (!item && kind === '발견' && verification.profile_id) payload.verification = verification;
       const saved = await api(item ? '/api/items/' + item.id : '/api/items', {
         method:item ? 'PUT' : 'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload),
       });
@@ -245,6 +247,8 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
         h('label', {className:'field'}, '기타 설명', h('textarea', {name:'description', value:fields.description, onChange:e => setFields(prev => ({...prev, description:e.target.value})), rows:4, maxLength:3000, placeholder:'공개 가능한 특징이나 보관 장소를 적어 주세요.'})),
         h('div', {className:'form-row'}, field('작성자 *', 'author', 'text', {required:true, maxLength:50}), field('연락처' + (item ? '' : ' *'), 'contact', 'text', {required:!item, maxLength:200, placeholder:'연락 가능한 이메일 등'})),
         h('p', {className:'muted'}, '연락처는 물품 상세 화면에 표시됩니다. 공개 가능한 연락용 이메일 등을 입력해 주세요.'),
+        !item && kind === '발견' && window.OwnershipUI && h(window.OwnershipUI.Editor, {value:verification, onChange:setVerification, disabled:Boolean(busy)}),
+        item && kind === '발견' && h('p', {className:'field-hint'}, h('a', {href:'/ownership-check?item_id='+item.id+'&mode=settings'}, '소유 확인용 비공개 특징은 별도 설정 화면에서 변경합니다.')),
         error && h('div', {className:'info-box error-box', role:'alert'}, error),
         h('button', {type:'submit', className:'button full', disabled:Boolean(busy) || outside}, outside ? '캠퍼스 외부 · 등록 불가' : busy === 'save' ? '저장 중…' : item ? '수정 내용 저장' : '등록하기 ↗'))));
 }
@@ -306,6 +310,8 @@ function Detail({item, onClose, onDeleted, onEdit, onUpdated, onBusy, notify}) {
         ].map(([term, value]) => h('div', {key:term}, h('dt', null, term), h('dd', null, value)))),
         h(window.CampusMap, {key:item.id, value:item, readOnly:true}),
         h('div', {className:'info-box'}, '연락처로 문의하고, 공개되지 않은 물품 특징을 확인한 뒤 인계해 주세요.'),
+        item.kind === '발견' && (item.is_mine ? h('p', null, h('a', {className:'button secondary', href:'/ownership-check?item_id='+item.id+'&mode=settings'}, '소유 확인용 특징 설정')) :
+          item.ownership_check_available && h('p', null, h('a', {className:'button', href:'/ownership-check?item_id='+item.id}, '내 물건인지 1차 검증하기'))),
         error && h('div', {className:'info-box error-box', role:'alert'}, error),
         item.is_mine && !confirmDelete && h('div', {className:'dialog-actions'},
           button('신고 수정', () => onEdit(item), 'button secondary', {disabled:busy}),
@@ -381,7 +387,7 @@ function App() {
   return h(React.Fragment, null,
     h('header', {className:'topbar'}, h('div', {className:'bar-inner'},
       button(h(React.Fragment, null, h('span', {className:'brand-icon'}, '↗'), '캠퍼스 찾음'), () => navigate('home'), 'brand', {disabled:busy}),
-      h('nav', {'aria-label':'주 메뉴'}, button('분실물 찾기', () => navigate('home'), 'nav ' + (page === 'home' ? 'active' : ''), {disabled:busy}), button('내 정보', () => navigate('mine'), 'nav ' + (page === 'mine' ? 'active' : ''), {disabled:busy})),
+      h('nav', {'aria-label':'주 메뉴'}, button('분실물 찾기', () => navigate('home'), 'nav ' + (page === 'home' ? 'active' : ''), {disabled:busy}), button('내 정보', () => navigate('mine'), 'nav ' + (page === 'mine' ? 'active' : ''), {disabled:busy}), h('a', {href:'/ownership-demo', className:'nav', style:{textDecoration:'none'}}, '소유 확인 데모')),
       h('span', {className:'demo-label connection-label'}, '우리 캠퍼스의 연결'))),
     h('main', null,
       message && h('div', {className:'notice', role:'status'}, h('span', null, message), button('닫기', () => setMessage(''), 'text-button')),
@@ -409,7 +415,7 @@ function App() {
         loadingView, errorView, !loading && !error && ['발견','분실'].map(k => h('section', {key:k, className:'my-section'}, h('h2', null, k === '발견' ? '내가 발견한 물품' : '내가 찾는 물품'),
           items.some(item => item.kind === k) ? cards(items.filter(item => item.kind === k)) : h('div', {className:'empty'}, status ? '선택한 상태에 해당하는 물품이 없어요.' : '아직 등록한 물품이 없어요.', h('div', null,
             status ? button('전체 상태 보기', () => setStatus(''), 'button secondary') : button(k + ' 신고하기', () => report(k), 'button secondary'))))), moreView),
-      h('footer', null, h('strong', null, '캠퍼스 찾음'), h('span', null, '작은 발견이, 누군가에게는 큰 안심.'), h('small', null, '우리 캠퍼스 분실물 연결 공간'))),
+      h('footer', null, h('strong', null, '캠퍼스 찾음'), h('span', null, '작은 발견이, 누군가에게는 큰 안심.'), h('a', {href:'/ownership-demo'}, '소유 확인 데모'), h('small', null, '우리 캠퍼스 분실물 연결 공간'))),
     h('div', {className:'mobile-nav'}, button('⌂ 홈', () => navigate('home'), 'nav ' + (page === 'home' ? 'active' : ''), {disabled:busy}), button('＋ 신고', () => report('발견'), 'nav', {disabled:busy}), button('○ 내 정보', () => navigate('mine'), 'nav ' + (page === 'mine' ? 'active' : ''), {disabled:busy})),
     selected && h(Detail, {key:selected.id, item:selected, onClose:() => setSelected(null), notify:setMessage, onBusy:setBusy, onEdit:editItem,
       onUpdated:saved => {setSelected(present(saved)); setRevision(x => x + 1);},

@@ -32,3 +32,6 @@ static/uploads/
 tmp/
 data/
 backups/
+
+# Windows 다운로드 출처 정보
+*:Zone.Identifier

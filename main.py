@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from config import BASE_DIR, Settings, get_settings, validate_production
 from database import engine, initialize_database
-from routers import ai_vision, items, campus
+from routers import ai_vision, items, campus, ownership_check
 from services.campus import campus_data
 from services.access import install_access_gate
 
@@ -55,6 +55,7 @@ def create_app(*, db_engine: Engine = engine, static_dir: Path | None = None, se
     app.include_router(items.router)
     app.include_router(ai_vision.router)
     app.include_router(campus.router)
+    app.include_router(ownership_check.router)
     app.mount("/static/uploads", StaticFiles(directory=str(app.state.upload_dir), check_dir=False), name="uploads")
     for directory in ("css", "js", "vendor"):
         app.mount(f"/assets/{directory}", StaticFiles(directory=str(STATIC_DIR / directory)), name=f"assets_{directory}")
@@ -74,6 +75,14 @@ def create_app(*, db_engine: Engine = engine, static_dir: Path | None = None, se
     @app.get("/", include_in_schema=False)
     def home():
         return FileResponse(BASE_DIR / "templates" / "index.html")
+
+    @app.get("/ownership-demo", include_in_schema=False)
+    def ownership_demo():
+        return FileResponse(BASE_DIR / "templates" / "ownership-demo.html")
+
+    @app.get("/ownership-check", include_in_schema=False)
+    def ownership_check_page():
+        return FileResponse(BASE_DIR / "templates" / "ownership-check.html")
 
     @app.get("/api/health", tags=["health"])
     def health(response: Response):

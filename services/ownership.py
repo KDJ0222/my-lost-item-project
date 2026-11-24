@@ -29,4 +29,5 @@ def item_response(item: Item, token: str | None) -> ItemRead:
     result = ItemRead.model_validate(item)
     location = classify_location(item.latitude, item.longitude)
     return result.model_copy(update={"is_mine": owns_item(item, token),
+                                    "ownership_check_available":bool(item.report_type == 'found' and item.status == 'open' and item.verification_profile),
                                     "campus_location":CampusLocation(**location) if location else None})
