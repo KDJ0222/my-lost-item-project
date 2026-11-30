@@ -6,6 +6,21 @@ const buildings = ['전체','학생회관','중앙도서관','진리관','조만
   '베어드홀','문화관','미래관','안익태기념관','교육관','백마관','한경직기념관','벤처중소기업센터',
   '신양관','한국기독교박물관','연구관','창신관','글로벌브레인홀','레지던스홀','전산관','정보과학관',
   '웨스트민스터홀','창의관','운동장','중앙 광장','길','건물(이름 미확인)','기타'];
+  const locationGroups = [
+  {
+    label: '주요 · 학생시설',
+    places: ['전체', '학생회관', '중앙도서관', '한경직기념관', '웨스트민스터홀', '레지던스홀', '한국기독교박물관']
+  },
+  {
+    label: '강의 · 연구동',
+    places: ['진리관', '조만식기념관', '숭덕경상관', '형남공학관', '베어드홀', '문화관', '미래관', '안익태기념관', '교육관', '백마관', '신양관', '연구관', '창신관', '글로벌브레인홀', '전산관', '정보과학관', '창의관', '벤처중소기업센터']
+  },
+  {
+    label: '야외 · 기타',
+    places: ['운동장', '중앙 광장', '길', '건물(이름 미확인)', '기타']
+  }
+];
+const featuredBuildings = ['전체', '학생회관', '중앙도서관', '조만식기념관', '숭덕경상관', '형남공학관', '베어드홀', '정보과학관'];
 const identity = window.OwnershipUI?.token || (() => {
   const key = 'campus-find-owner-v1';
   let token;
@@ -324,6 +339,7 @@ function Detail({item, onClose, onDeleted, onEdit, onUpdated, onBusy, notify}) {
 
 function App() {
   const [page, setPage] = useState('home'), [query, setQuery] = useState(''), [building, setBuilding] = useState('전체'), [kind, setKind] = useState('전체');
+  const [showAllLocations, setShowAllLocations] = useState(false);
   const [status, setStatus] = useState(''), [editing, setEditing] = useState(null);
   const [items, setItems] = useState([]), [loading, setLoading] = useState(true), [moreBusy, setMoreBusy] = useState(false), [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [selected, setSelected] = useState(null), [reportKind, setReportKind] = useState('발견');
@@ -397,8 +413,29 @@ function App() {
           h('div', {className:'hero-actions'}, button('＋ 물건을 주웠어요', () => report('발견')), button('물건을 잃어버렸어요 ↗', () => report('분실'), 'button secondary'))),
           h('div', {className:'hero-art', 'aria-hidden':true}, h('span', {className:'orbit orbit-one'}), h('span', {className:'orbit orbit-two'}), h('div', {className:'floating-card float-one'}, '🔑', h('small', null, '여기 있었네요!')), h('div', {className:'floating-card float-two'}, '🎧'), h('div', {className:'round-mark'}, '↗'), h('div', {className:'art-caption'}, 'LOST. FOUND. CONNECTED.'))),
         h('section', {className:'search-area', 'aria-label':'분실물 검색'},
-          h('div', {className:'search-input'}, h('span', {'aria-hidden':true}, '⌕'), h('input', {value:query, maxLength:100, onChange:e => setQuery(e.target.value), placeholder:'어떤 물건을 찾고 있나요? 이름, 색상, 장소로 검색', 'aria-label':'물품 검색'}), query && button('지우기', () => setQuery(''), 'text-button')),
-          h('div', {className:'filter-label'}, '장소별로 찾아보기'), h('div', {className:'chips'}, ...buildings.map(b => button(b, () => setBuilding(b), 'chip ' + (building === b ? 'selected' : ''), {key:b, 'aria-pressed':building === b})))),
+          h('div', {className:'search-input'},
+            h('span', {'aria-hidden':true}, '⌕'),
+            h('input', {value:query, maxLength:100, onChange:e => setQuery(e.target.value), placeholder:'어떤 물건을 찾고 있나요? 이름, 색상, 장소로 검색', 'aria-label':'물품 검색'}),
+            query && button('지우기', () => setQuery(''), 'text-button')),
+          h('div', {className:'location-filter-box'},
+            h('div', {className:'filter-header'},
+              h('div', {className:'filter-title-wrap'},
+                h('span', {className:'filter-label'}, '장소별로 찾아보기'),
+                building !== '전체' && h('span', {className:'active-location-badge'}, '선택됨: ' + building)),
+              h('div', {className:'filter-controls'},
+                building !== '전체' && button('초기화', () => setBuilding('전체'), 'text-button small-reset'),
+                button(showAllLocations ? '접기 ▲' : `전체 장소 보기 (${buildings.length - 1}) ▼`, () => setShowAllLocations(prev => !prev), 'toggle-locations-btn', {'aria-expanded':showAllLocations}))),
+            !showAllLocations
+              ? h('div', {className:'chips featured-chips'},
+                  ...(featuredBuildings.includes(building) ? featuredBuildings : ['전체', building, ...featuredBuildings.slice(1)]).map(b =>
+                    button((building === b ? '✓ ' : '') + b, () => setBuilding(b), 'chip ' + (building === b ? 'selected' : ''), {key:b, 'aria-pressed':building === b})))
+              : h('div', {className:'location-groups'},
+                  ...locationGroups.map(group =>
+                    h('div', {key:group.label, className:'location-group'},
+                      h('span', {className:'group-name'}, group.label),
+                      h('div', {className:'chips'},
+                        ...group.places.map(b =>
+                          button((building === b ? '✓ ' : '') + b, () => setBuilding(b), 'chip ' + (building === b ? 'selected' : ''), {key:b, 'aria-pressed':building === b})))))))),
         h('section', {className:'feed'}, h('div', {className:'section-heading'},
           h('div', null, h('span', {className:'eyebrow'}, 'ON CAMPUS'), h('h2', null, '캠퍼스 분실물 ', h('span', {className:'count'}, loading ? '…' : items.length + (hasMore ? '+' : '')))),
           h('div', {className:'feed-filters'},
