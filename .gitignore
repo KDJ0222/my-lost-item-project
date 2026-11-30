@@ -1,7 +1,37 @@
-venv/
-__pycache__/
+# 비밀 설정
 .env
-*.db
-static/uploads/*
-!static/uploads/.gitkeep
+.env.*
+!.env.example
+!.env.production.example
+
+# Python 가상환경
+.venv/
+.venv313/
+.venv*/
+venv/
+
+# Python 자동 생성 파일
+__pycache__/
+*.py[cod]
+
+# 로컬 DB와 임시 파일
+database.db
+database.db-*
+
+# 사용자가 업로드한 이미지
+static/uploads/
+
+# 개인 편집기 설정
+.vscode/
+
+# 테스트 캐시
+.pytest_cache/
+
+# 로컬 공유 도구와 임시 산출물
+.tools/
+tmp/
+data/
+backups/
+
+# Windows 다운로드 출처 정보
 *:Zone.Identifier

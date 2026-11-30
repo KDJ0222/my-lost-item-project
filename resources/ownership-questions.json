@@ -1,0 +1,532 @@
+{
+  "version": 1,
+  "profiles": [
+    {
+      "id": "earbuds",
+      "label": "무선이어폰",
+      "fields": [
+        {
+          "id": "color",
+          "label": "주된 색상은 무엇인가요?",
+          "options": [
+            {
+              "value": "pink",
+              "label": "분홍색",
+              "color": "#ef99b9"
+            },
+            {
+              "value": "red",
+              "label": "빨간색",
+              "color": "#d96964"
+            },
+            {
+              "value": "yellow",
+              "label": "노란색",
+              "color": "#e8c956"
+            },
+            {
+              "value": "sky",
+              "label": "하늘색",
+              "color": "#91c6e1"
+            },
+            {
+              "value": "white",
+              "label": "흰색",
+              "color": "#fff"
+            },
+            {
+              "value": "black",
+              "label": "검정색",
+              "color": "#303b36"
+            },
+            {
+              "value": "navy",
+              "label": "남색",
+              "color": "#405677"
+            },
+            {
+              "value": "purple",
+              "label": "보라색",
+              "color": "#ad97c6"
+            },
+            {
+              "value": "green",
+              "label": "초록색",
+              "color": "#80a78d"
+            },
+            {
+              "value": "brown",
+              "label": "갈색",
+              "color": "#a68062"
+            },
+            {
+              "value": "gray",
+              "label": "회색",
+              "color": "#b6bfbb"
+            },
+            {
+              "value": "other",
+              "label": "기타"
+            }
+          ],
+          "kind": "core",
+          "hint": "이어폰은 바깥 보호 케이스를 포함한 색상을 선택해 주세요."
+        },
+        {
+          "id": "brand",
+          "label": "어느 브랜드의 제품인가요?",
+          "options": [
+            {
+              "value": "apple",
+              "label": "애플"
+            },
+            {
+              "value": "samsung",
+              "label": "삼성"
+            },
+            {
+              "value": "sony",
+              "label": "소니"
+            },
+            {
+              "value": "bose",
+              "label": "보스"
+            },
+            {
+              "value": "other",
+              "label": "기타"
+            }
+          ],
+          "kind": "core",
+          "hint": ""
+        },
+        {
+          "id": "material",
+          "label": "바깥 케이스의 재질은 무엇인가요?",
+          "options": [
+            {
+              "value": "silicone",
+              "label": "실리콘"
+            },
+            {
+              "value": "plastic",
+              "label": "플라스틱"
+            },
+            {
+              "value": "leather",
+              "label": "가죽"
+            },
+            {
+              "value": "metal",
+              "label": "금속"
+            }
+          ],
+          "kind": "core",
+          "hint": "보호 케이스가 있다면 보호 케이스의 재질을 선택해 주세요."
+        },
+        {
+          "id": "scratch",
+          "label": "눈에 띄는 스크래치가 있나요?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "있어요"
+            },
+            {
+              "value": "no",
+              "label": "없어요"
+            }
+          ],
+          "kind": "additional",
+          "hint": "작은 생활 흠집은 기억과 다를 수 있어 부가 특징으로 비교해요."
+        },
+        {
+          "id": "sticker",
+          "label": "스티커가 붙어 있나요?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "있어요"
+            },
+            {
+              "value": "no",
+              "label": "없어요"
+            }
+          ],
+          "kind": "additional",
+          "hint": ""
+        },
+        {
+          "id": "engraving",
+          "label": "각인된 글자나 문구가 있나요?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "있어요"
+            },
+            {
+              "value": "no",
+              "label": "없어요"
+            }
+          ],
+          "kind": "additional",
+          "hint": ""
+        }
+      ]
+    },
+    {
+      "id": "wallet",
+      "label": "지갑",
+      "fields": [
+        {
+          "id": "color",
+          "label": "주된 색상은 무엇인가요?",
+          "options": [
+            {
+              "value": "pink",
+              "label": "분홍색",
+              "color": "#ef99b9"
+            },
+            {
+              "value": "red",
+              "label": "빨간색",
+              "color": "#d96964"
+            },
+            {
+              "value": "yellow",
+              "label": "노란색",
+              "color": "#e8c956"
+            },
+            {
+              "value": "sky",
+              "label": "하늘색",
+              "color": "#91c6e1"
+            },
+            {
+              "value": "white",
+              "label": "흰색",
+              "color": "#fff"
+            },
+            {
+              "value": "black",
+              "label": "검정색",
+              "color": "#303b36"
+            },
+            {
+              "value": "navy",
+              "label": "남색",
+              "color": "#405677"
+            },
+            {
+              "value": "purple",
+              "label": "보라색",
+              "color": "#ad97c6"
+            },
+            {
+              "value": "green",
+              "label": "초록색",
+              "color": "#80a78d"
+            },
+            {
+              "value": "brown",
+              "label": "갈색",
+              "color": "#a68062"
+            },
+            {
+              "value": "gray",
+              "label": "회색",
+              "color": "#b6bfbb"
+            },
+            {
+              "value": "other",
+              "label": "기타"
+            }
+          ],
+          "kind": "core",
+          "hint": "겉면에서 가장 넓은 부분의 색상을 선택해 주세요."
+        },
+        {
+          "id": "brand",
+          "label": "어느 브랜드의 제품인가요?",
+          "options": [
+            {
+              "value": "louis",
+              "label": "루이비통"
+            },
+            {
+              "value": "gucci",
+              "label": "구찌"
+            },
+            {
+              "value": "coach",
+              "label": "코치"
+            },
+            {
+              "value": "other",
+              "label": "기타·브랜드 없음"
+            }
+          ],
+          "kind": "core",
+          "hint": ""
+        },
+        {
+          "id": "material",
+          "label": "주된 재질은 무엇인가요?",
+          "options": [
+            {
+              "value": "leather",
+              "label": "가죽"
+            },
+            {
+              "value": "synthetic",
+              "label": "인조가죽"
+            },
+            {
+              "value": "fabric",
+              "label": "패브릭"
+            },
+            {
+              "value": "nylon",
+              "label": "나일론"
+            }
+          ],
+          "kind": "core",
+          "hint": ""
+        },
+        {
+          "id": "shape",
+          "label": "어떤 형태의 지갑인가요?",
+          "options": [
+            {
+              "value": "bifold",
+              "label": "반지갑"
+            },
+            {
+              "value": "long",
+              "label": "장지갑"
+            },
+            {
+              "value": "card",
+              "label": "카드지갑"
+            },
+            {
+              "value": "coin",
+              "label": "동전지갑"
+            }
+          ],
+          "kind": "core",
+          "hint": ""
+        },
+        {
+          "id": "scratch",
+          "label": "눈에 띄는 스크래치가 있나요?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "있어요"
+            },
+            {
+              "value": "no",
+              "label": "없어요"
+            }
+          ],
+          "kind": "additional",
+          "hint": "작은 생활 흠집은 기억과 다를 수 있어 부가 특징으로 비교해요."
+        },
+        {
+          "id": "sticker",
+          "label": "스티커가 붙어 있나요?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "있어요"
+            },
+            {
+              "value": "no",
+              "label": "없어요"
+            }
+          ],
+          "kind": "additional",
+          "hint": ""
+        }
+      ]
+    },
+    {
+      "id": "bag",
+      "label": "가방",
+      "fields": [
+        {
+          "id": "color",
+          "label": "주된 색상은 무엇인가요?",
+          "options": [
+            {
+              "value": "pink",
+              "label": "분홍색",
+              "color": "#ef99b9"
+            },
+            {
+              "value": "red",
+              "label": "빨간색",
+              "color": "#d96964"
+            },
+            {
+              "value": "yellow",
+              "label": "노란색",
+              "color": "#e8c956"
+            },
+            {
+              "value": "sky",
+              "label": "하늘색",
+              "color": "#91c6e1"
+            },
+            {
+              "value": "white",
+              "label": "흰색",
+              "color": "#fff"
+            },
+            {
+              "value": "black",
+              "label": "검정색",
+              "color": "#303b36"
+            },
+            {
+              "value": "navy",
+              "label": "남색",
+              "color": "#405677"
+            },
+            {
+              "value": "purple",
+              "label": "보라색",
+              "color": "#ad97c6"
+            },
+            {
+              "value": "green",
+              "label": "초록색",
+              "color": "#80a78d"
+            },
+            {
+              "value": "brown",
+              "label": "갈색",
+              "color": "#a68062"
+            },
+            {
+              "value": "gray",
+              "label": "회색",
+              "color": "#b6bfbb"
+            },
+            {
+              "value": "other",
+              "label": "기타"
+            }
+          ],
+          "kind": "core",
+          "hint": "가방 본체에서 가장 넓은 부분의 색상을 선택해 주세요."
+        },
+        {
+          "id": "brand",
+          "label": "어느 브랜드의 제품인가요?",
+          "options": [
+            {
+              "value": "nike",
+              "label": "나이키"
+            },
+            {
+              "value": "adidas",
+              "label": "아디다스"
+            },
+            {
+              "value": "northface",
+              "label": "노스페이스"
+            },
+            {
+              "value": "other",
+              "label": "기타·브랜드 없음"
+            }
+          ],
+          "kind": "core",
+          "hint": ""
+        },
+        {
+          "id": "material",
+          "label": "주된 재질은 무엇인가요?",
+          "options": [
+            {
+              "value": "polyester",
+              "label": "폴리에스터"
+            },
+            {
+              "value": "canvas",
+              "label": "캔버스"
+            },
+            {
+              "value": "leather",
+              "label": "가죽"
+            },
+            {
+              "value": "nylon",
+              "label": "나일론"
+            }
+          ],
+          "kind": "core",
+          "hint": ""
+        },
+        {
+          "id": "shape",
+          "label": "어떤 형태의 가방인가요?",
+          "options": [
+            {
+              "value": "backpack",
+              "label": "백팩"
+            },
+            {
+              "value": "tote",
+              "label": "에코백·토트백"
+            },
+            {
+              "value": "cross",
+              "label": "크로스백"
+            },
+            {
+              "value": "pouch",
+              "label": "파우치"
+            }
+          ],
+          "kind": "core",
+          "hint": ""
+        },
+        {
+          "id": "scratch",
+          "label": "눈에 띄는 스크래치가 있나요?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "있어요"
+            },
+            {
+              "value": "no",
+              "label": "없어요"
+            }
+          ],
+          "kind": "additional",
+          "hint": "작은 생활 흠집은 기억과 다를 수 있어 부가 특징으로 비교해요."
+        },
+        {
+          "id": "keyring",
+          "label": "키링이나 장식이 달려 있나요?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "있어요"
+            },
+            {
+              "value": "no",
+              "label": "없어요"
+            }
+          ],
+          "kind": "additional",
+          "hint": ""
+        }
+      ]
+    }
+  ]
+}
