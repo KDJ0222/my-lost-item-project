@@ -4,6 +4,7 @@ from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Integer, String,
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from database import Base
+from services.location_privacy import building_default
 
 
 class Item(Base):
@@ -21,6 +22,7 @@ class Item(Base):
     keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
 
     location: Mapped[str] = mapped_column(String(200))
+    public_building: Mapped[str | None] = mapped_column(String(100), default=building_default, index=True)
     latitude: Mapped[float | None] = mapped_column(Float)
     longitude: Mapped[float | None] = mapped_column(Float)
 
@@ -28,6 +30,7 @@ class Item(Base):
     contact: Mapped[str | None] = mapped_column(String(200))
     event_date: Mapped[date | None] = mapped_column(Date)
     owner_token_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    author_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
 
     # lost: 분실 신고 / found: 습득 신고
     report_type: Mapped[str] = mapped_column(String(10), default="found")
@@ -58,8 +61,42 @@ class OwnershipAttempt(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     item_id: Mapped[int] = mapped_column(ForeignKey("items.id", ondelete="CASCADE"), index=True)
     claimant_hash: Mapped[str] = mapped_column(String(64), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
     address_hash: Mapped[str] = mapped_column(String(64), index=True)
     revision: Mapped[int] = mapped_column(Integer)
     kind: Mapped[str] = mapped_column(String(20))
     match: Mapped[str | None] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(32), unique=True)
+    # Nullable for pre-existing accounts and administrators created on the server.
+    student_id: Mapped[str | None] = mapped_column(String(8), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(50))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    role: Mapped[str] = mapped_column(String(10), default="user")
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True)
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class AuthRateLimit(Base):
+    __tablename__ = "auth_rate_limits"
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    count: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class UploadedImage(Base):
+    __tablename__ = "uploaded_images"
+    image_path: Mapped[str] = mapped_column(String(255), primary_key=True)
+    uploader_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)

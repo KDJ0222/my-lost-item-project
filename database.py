@@ -42,6 +42,12 @@ def initialize_database(db_engine: Engine = engine):
     Base.metadata.create_all(bind=db_engine)
     if db_engine.dialect.name == "sqlite":
         with db_engine.begin() as connection:
+            user_columns = {column["name"] for column in inspect(connection).get_columns("users")}
+            if "student_id" not in user_columns:
+                connection.execute(text("ALTER TABLE users ADD COLUMN student_id VARCHAR(8)"))
+            if "deleted_at" not in user_columns:
+                connection.execute(text("ALTER TABLE users ADD COLUMN deleted_at DATETIME"))
+            connection.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_student_id ON users (student_id)"))
             columns = {column["name"] for column in inspect(connection).get_columns("items")}
             if "contact" not in columns:
                 connection.execute(text("ALTER TABLE items ADD COLUMN contact VARCHAR(200)"))
@@ -49,6 +55,25 @@ def initialize_database(db_engine: Engine = engine):
                 connection.execute(text("ALTER TABLE items ADD COLUMN event_date DATE"))
             if "owner_token_hash" not in columns:
                 connection.execute(text("ALTER TABLE items ADD COLUMN owner_token_hash VARCHAR(64)"))
+            if "author_user_id" not in columns:
+                connection.execute(text("ALTER TABLE items ADD COLUMN author_user_id INTEGER REFERENCES users(id)"))
+            if "public_building" not in columns:
+                connection.execute(text("ALTER TABLE items ADD COLUMN public_building VARCHAR(100)"))
+            from services.location_privacy import public_building
+            legacy_locations = connection.execute(text(
+                "SELECT id, location, latitude, longitude FROM items WHERE public_building IS NULL"
+            )).all()
+            if legacy_locations:
+                connection.execute(text("UPDATE items SET public_building=:building WHERE id=:id"), [
+                    {"id":row.id,"building":public_building(row.location,row.latitude,row.longitude)}
+                    for row in legacy_locations
+                ])
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_items_public_building ON items (public_building)"))
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_items_author_user_id ON items (author_user_id)"))
+            attempt_columns = {column["name"] for column in inspect(connection).get_columns("ownership_attempts")}
+            if "user_id" not in attempt_columns:
+                connection.execute(text("ALTER TABLE ownership_attempts ADD COLUMN user_id INTEGER REFERENCES users(id)"))
+            connection.execute(text("CREATE INDEX IF NOT EXISTS ix_ownership_attempts_user_id ON ownership_attempts (user_id)"))
             connection.execute(text(
                 "CREATE INDEX IF NOT EXISTS ix_items_owner_token_hash ON items (owner_token_hash)"
             ))

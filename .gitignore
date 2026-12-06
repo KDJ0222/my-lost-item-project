@@ -17,6 +17,12 @@ __pycache__/
 # 로컬 DB와 임시 파일
 database.db
 database.db-*
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
 
 # 사용자가 업로드한 이미지
 static/uploads/
@@ -26,12 +32,29 @@ static/uploads/
 
 # 테스트 캐시
 .pytest_cache/
+.coverage
+htmlcov/
+coverage/
+*.log
+node_modules/
 
 # 로컬 공유 도구와 임시 산출물
 .tools/
 tmp/
 data/
 backups/
+output/*
+!output/ownership-demo.html
+*.zip
+
+# 로컬 도구 설정과 개인 인증 파일
+.aws/
+.codex/
+.agents/
+*.pem
+*.key
+*.p12
+*.pfx
 
 # Windows 다운로드 출처 정보
 *:Zone.Identifier

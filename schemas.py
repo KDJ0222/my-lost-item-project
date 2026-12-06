@@ -89,6 +89,10 @@ class ItemRead(ItemCreate):
     id: int
     created_at: datetime
     is_mine: bool = False
+    has_image: bool = False
+    image_locked: bool = False
+    building: str = "기타"
+    location_locked: bool = False
     ownership_check_available: bool = False
     campus_location: CampusLocation | None = None
 

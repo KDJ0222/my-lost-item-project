@@ -24,6 +24,9 @@ class Settings:
     access_username: str
     access_password: str = field(repr=False)
     api_docs_enabled: bool
+    public_origin: str = ""
+    session_hours: int = 24
+    cookie_secure: bool = False
 
 
 def configured_path(value: str) -> Path:
@@ -36,10 +39,16 @@ def validate_production(settings: Settings):
         return
     if settings.data_dir is None:
         raise ValueError("Production requires DATA_DIR on a persistent volume.")
-    if len(settings.access_password) < 16 or settings.access_password.lower().startswith(("change_", "your_", "replace_")):
-        raise ValueError("Production requires an APP_ACCESS_PASSWORD of at least 16 characters.")
-    if not settings.access_username:
-        raise ValueError("APP_ACCESS_USERNAME must not be empty.")
+    from urllib.parse import urlsplit
+    origin = urlsplit(settings.public_origin)
+    if origin.scheme != "https" or not origin.hostname or origin.username or origin.password or origin.path or origin.query or origin.fragment:
+        raise ValueError("Production requires PUBLIC_ORIGIN as an HTTPS origin without a trailing slash.")
+    if not settings.cookie_secure:
+        raise ValueError("Production requires SESSION_COOKIE_SECURE=true.")
+    if not 1 <= settings.session_hours <= 168:
+        raise ValueError("SESSION_HOURS must be between 1 and 168.")
+    if any(not value.startswith("https://") or value == "*" for value in settings.cors_origins):
+        raise ValueError("Production CORS origins must be explicit HTTPS origins.")
     if not settings.gemini_api_key or settings.gemini_api_key.lower().startswith(("your_", "replace_", "change_")):
         raise ValueError("Production requires GEMINI_API_KEY in the server environment.")
     if not settings.allowed_hosts or "*" in settings.allowed_hosts:
@@ -85,4 +94,7 @@ def get_settings() -> Settings:
         access_username=os.getenv("APP_ACCESS_USERNAME", "campus").strip(),
         access_password=os.getenv("APP_ACCESS_PASSWORD", ""),
         api_docs_enabled=os.getenv("ENABLE_API_DOCS", "false" if environment == "production" else "true").lower() == "true",
+        public_origin=os.getenv("PUBLIC_ORIGIN", "").strip().rstrip("/"),
+        session_hours=int(os.getenv("SESSION_HOURS", "24")),
+        cookie_secure=os.getenv("SESSION_COOKIE_SECURE", "true" if environment == "production" else "false").lower() == "true",
     )
