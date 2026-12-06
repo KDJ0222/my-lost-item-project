@@ -92,8 +92,8 @@ def report_item(
     title: str | None = Form(None, min_length=1, max_length=100),
     category: str | None = Form(None, min_length=1, max_length=50),
     description: str | None = Form(None, max_length=3000),
-    latitude: float = Form(..., ge=-90, le=90),
-    longitude: float = Form(..., ge=-180, le=180),
+    latitude: float | None = Form(None, ge=-90, le=90),
+    longitude: float | None = Form(None, ge=-180, le=180),
     event_date: date | None = Form(None),
     owner_token: OwnerToken = None,
     db: Session = Depends(get_db),
@@ -112,7 +112,7 @@ def report_item(
     except ValidationError as exc:
         raise HTTPException(422, exc.errors(include_context=False)) from exc
 
-    require_campus_coordinates(fields.latitude, fields.longitude)
+    require_campus_coordinates(fields.latitude, fields.longitude, required=fields.report_type != "lost")
 
     data, extension, mime_type = read_image(file)
     analysis = analyze_image(data, mime_type)
@@ -149,7 +149,7 @@ def get_item(item_id: int, owner_token: OwnerToken = None, db: Session = Depends
 def create_item(data: ItemRegistration, request: Request, owner_token: OwnerToken = None, db: Session = Depends(get_db)):
     if request.app.state.production and not owner_token:
         raise HTTPException(401, "등록하려면 브라우저 식별 정보가 필요합니다.")
-    require_campus_coordinates(data.latitude, data.longitude)
+    require_campus_coordinates(data.latitude, data.longitude, required=data.report_type != "lost")
     validate_image_path(data.image_path, request.app.state.upload_dir)
     item = Item(**data.model_dump(exclude={"verification"}), owner_token_hash=token_hash(owner_token))
     configure_new(item, data.verification, owner_token)
@@ -176,9 +176,11 @@ def update_item(
 
     if item.owner_token_hash or request.app.state.production:
         require_owner(item, owner_token)
-    # Old coordinate-less reports remain editable, but a mapped report cannot
-    # evade the campus restriction by removing coordinates in a PUT request.
-    require_campus_coordinates(data.latitude, data.longitude, required=item.latitude is not None or item.longitude is not None)
+    # Lost reports may omit/remove coordinates. Preserve coordinate-less legacy
+    # found reports, but require a point when changing a lost report to found.
+    require_campus_coordinates(data.latitude, data.longitude, required=data.report_type != "lost" and (
+        item.report_type == "lost" or item.latitude is not None or item.longitude is not None
+    ))
     validate_image_path(data.image_path, request.app.state.upload_dir)
     for name, value in data.model_dump().items():
         setattr(item, name, value)

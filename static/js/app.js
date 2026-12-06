@@ -61,9 +61,17 @@ function applyMapPoint(fields, point) {
     building:location && location.kind !== 'outside' ? location.label : fields.building};
 }
 
-function mapValidationError(fields, original = null) {
+function applyReportBuilding(fields, building) {
+  return building === fields.building ? fields : {...fields, building, latitude:null, longitude:null};
+}
+
+function mapCoordinatesRequired(kind, original = null) {
+  return kind !== '분실' && (!original || original.report_type === 'lost' || original.latitude != null || original.longitude != null);
+}
+
+function mapValidationError(fields, original = null, kind = original?.report_type === 'lost' ? '분실' : '발견') {
   if (fields.latitude == null && fields.longitude == null) {
-    return !original || original.latitude != null || original.longitude != null ? '신고할 캠퍼스 내 위치를 지도에서 선택해 주세요.' : '';
+    return mapCoordinatesRequired(kind, original) ? '신고할 캠퍼스 내 위치를 지도에서 선택해 주세요.' : '';
   }
   const location = window.CampusLocations.classify(fields);
   return !location ? '캠퍼스 경계를 확인할 수 없습니다. 새로고침 후 다시 시도해 주세요.' :
@@ -171,7 +179,7 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
   async function submit(event) {
     event.preventDefault();
     if (busy) return;
-    const locationError = mapValidationError(fields, item);
+    const locationError = mapValidationError(fields, item, kind);
     if (locationError) {setError(locationError); return;}
     const keywords = [...new Set(fields.keywords.split(',').map(x => x.trim()).filter(Boolean))];
     if (keywords.length > 20 || keywords.some(x => x.length > 50)) {
@@ -237,10 +245,11 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
           field((kind === '발견' ? '발견 날짜' : '분실 날짜') + (item ? '' : ' *'), 'date', 'date', {required:!item, max:today()})),
         h('label', {className:'field'}, kind === '발견' ? '발견 장소 *' : '예상 분실 장소 *',
           h('select', {name:'building', 'aria-label':kind === '발견' ? '발견 장소 *' : '예상 분실 장소 *', value:fields.building,
-            disabled:fields.latitude != null && !outside, onChange:e => setFields(prev => ({...prev, building:e.target.value}))}, ...buildings.slice(1).map(b => h('option', {key:b, value:b}, b)))),
-        h('p', {className:'field-hint'}, '지도 위치를 선택하면 건물 이름 또는 운동장·중앙 광장·길이 자동으로 입력됩니다.'),
+            disabled:kind !== '분실' && fields.latitude != null && !outside,
+            onChange:e => {const building = e.target.value; setFields(prev => applyReportBuilding(prev, building)); setError('');}}, ...buildings.slice(1).map(b => h('option', {key:b, value:b}, b)))),
+        h('p', {className:'field-hint'}, kind === '분실' ? '예상 분실 장소를 직접 선택할 수 있어요. 장소를 바꾸면 기존 지도 위치가 제거됩니다. 지도는 선택 사항입니다.' : '지도 위치를 선택하면 건물 이름 또는 운동장·중앙 광장·길이 자동으로 입력됩니다.'),
         field('상세 위치' + (item ? '' : ' *'), 'place', 'text', {required:!item, maxLength:item ? 200 : 120, placeholder:'예: 2층 휴게 공간 테이블'}),
-        h(window.CampusMap, {value:fields, disabled:Boolean(busy), required:!item || item.latitude != null || item.longitude != null,
+        h(window.CampusMap, {value:fields, locationKey:fields.building, disabled:Boolean(busy), required:mapCoordinatesRequired(kind, item),
           onChange:point => {setFields(prev => applyMapPoint(prev, point)); setError('');}}),
         h('div', {className:'form-row'}, field('색상', 'color', 'text', {maxLength:50, placeholder:'예: 검정'}), field('재질', 'material', 'text', {maxLength:100, placeholder:'예: 가죽'})),
         field('키워드', 'keywords', 'text', {maxLength:1000, placeholder:'색상, 재질, 특징 (쉼표로 구분)'}),

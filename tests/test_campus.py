@@ -57,7 +57,7 @@ def test_catalog_served_and_official_building_roster_available(client):
     assert next(f for f in catalog['features'] if f['properties']['kind'] == 'square')['properties']['label'] == '중앙 광장'
     assert '/assets/js/campus-locations.js' in client.get('/').text
     registration = client.get('/openapi.json').json()['components']['schemas']['ItemRegistration']
-    assert {'latitude','longitude'}.issubset(registration['required'])
+    assert not {'latitude','longitude'}.intersection(registration['required'])
 
 
 @pytest.mark.parametrize('change', [
@@ -110,3 +110,67 @@ def test_old_coordinate_less_reports_remain_visible_and_editable(client, payload
     assert response.status_code == 200
     assert response.json()['latitude'] is None
     assert response.json()['title'] == '기존 신고 수정'
+
+
+@pytest.mark.parametrize('coordinates', [{}, {'latitude':None, 'longitude':None}])
+def test_lost_report_can_register_with_only_expected_location(client, payload, coordinates):
+    data = {key:value for key,value in payload.items() if key not in ('latitude', 'longitude')}
+    data.update(report_type='lost', location='형남공학관 3층 복도', **coordinates)
+    response = client.post('/api/items', headers=OWNER, json=data)
+    assert response.status_code == 201, response.text
+    saved = response.json()
+    assert saved['location'] == data['location']
+    assert saved['latitude'] is None and saved['longitude'] is None
+    assert saved['campus_location'] is None
+    assert client.get(f"/api/items/{saved['id']}", headers=OWNER).json() == saved
+
+
+def test_found_report_still_requires_coordinates_when_fields_are_omitted(client, payload):
+    data = {key:value for key,value in payload.items() if key not in ('latitude', 'longitude')}
+    assert client.post('/api/items', headers=OWNER, json=data).status_code == 422
+    assert client.get('/api/items').json() == []
+
+
+@pytest.mark.parametrize('coordinates', [
+    {'latitude':37.5, 'longitude':126.95},
+    {'latitude':37.4962342, 'longitude':None},
+    {'latitude':None, 'longitude':126.9585774},
+])
+def test_optional_lost_coordinates_must_still_be_paired_and_inside_campus(client, payload, coordinates):
+    response = client.post('/api/items', headers=OWNER, json={**payload, 'report_type':'lost', **coordinates})
+    assert response.status_code == 422
+    assert client.get('/api/items').json() == []
+
+
+def test_lost_report_can_remove_coordinates_and_change_expected_location(client, payload):
+    data = {**payload, 'report_type':'lost'}
+    created = client.post('/api/items', headers=OWNER, json=data).json()
+    path = f"/api/items/{created['id']}"
+    changed = {**data, 'latitude':None, 'longitude':None, 'location':'형남공학관 3층 복도'}
+    response = client.put(path, headers=OWNER, json=changed)
+    assert response.status_code == 200, response.text
+    assert response.json()['location'] == changed['location']
+    assert response.json()['latitude'] is None and response.json()['longitude'] is None
+    assert client.put(path, headers=OWNER, json={**changed, 'report_type':'found'}).status_code == 422
+    assert client.get(path).json()['report_type'] == 'lost'
+
+
+@pytest.mark.parametrize('report_type,status', [('lost',201), ('found',422)])
+def test_photo_registration_without_coordinates_depends_on_report_type(client, png, monkeypatch, report_type, status):
+    from routers import items
+    from schemas import ImageAnalysis
+    ai = Mock(return_value=ImageAnalysis(title='우산', category='우산', keywords=['검정']))
+    monkeypatch.setattr(items, 'analyze_image', ai)
+    response = client.post('/api/items/report', headers=OWNER, data={
+        'location':'형남공학관 3층 복도', 'author':'테스터', 'contact':'qa@example.com',
+        'report_type':report_type,
+    }, files={'file':('qa.png',png,'image/png')})
+    assert response.status_code == status, response.text
+    if report_type == 'lost':
+        assert response.json()['latitude'] is None and response.json()['longitude'] is None
+        assert response.json()['report_type'] == 'lost'
+        assert client.get(response.json()['image_path']).content == png
+        ai.assert_called_once()
+    else:
+        ai.assert_not_called()
+        assert list(client.app.state.upload_dir.iterdir()) == []
