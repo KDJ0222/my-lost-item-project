@@ -88,3 +88,23 @@
 .camera-footer>.text-button{display:block;padding-left:0;font-size:11px}
 @media(min-width:561px) and (max-width:900px){.photo-methods{grid-template-columns:1fr}.photo-method{justify-content:flex-start;padding-left:16px}}
 @media(max-width:560px){.photo-preview{min-height:220px}.photo-preview>img{height:245px}.photo-method{padding:14px 9px;gap:7px}.photo-method strong{font-size:12px}.camera-dialog{padding:18px;border-radius:16px}.camera-heading h2{font-size:19px}.camera-stage{aspect-ratio:3/4;max-height:48dvh}.camera-controls>.button{min-width:110px}.camera-backdrop{padding:12px}}
+/* Account controls wrap alongside the existing mobile navigation. */
+.account-shell {max-width:520px;margin:48px auto;padding:0 20px 90px;}
+.account-shell .form-card {padding:28px;border-radius:20px;background:white;}
+.account-controls {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto;max-width:100%;}
+.account-controls>span {max-width:200px;overflow-wrap:anywhere;}
+.account-shell form {display:grid;gap:18px;}
+.account-controls .nav {white-space:nowrap;}
+.field[hidden] {display:none;}
+.admin-accounts {border-bottom:1px solid #d9e3dd;padding-bottom:28px;margin-bottom:30px;}
+.admin-user-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin:20px 0;}
+.admin-user-card,.admin-account-editor {border:1px solid #d9e3dd;border-radius:14px;background:white;padding:20px;overflow-wrap:anywhere;}
+.admin-user-card .danger {margin-top:0;}
+.admin-account-editor {max-width:650px;display:grid;gap:18px;margin:20px 0;}
+.admin-account-editor p {line-height:1.8;font-size:13px;}
+.admin-reference {border:1px solid #d9e3dd;border-radius:12px;padding:16px;margin:20px 0;}
+.detail-copy .admin-reference dl>div {grid-template-columns:minmax(80px,1fr) 1fr;}
+.locked-photo {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:20px;color:#526b60;}
+.locked-photo>span {font-size:40px;}
+.locked-photo small,.locked-photo p {font-size:12px;line-height:1.7;margin:0;}
+@media(max-width:760px) {.bar-inner {flex-wrap:wrap;gap:10px;}.account-controls {width:100%;justify-content:flex-end;}.account-shell {margin-top:24px;}}

@@ -99,10 +99,12 @@ def test_update_cannot_remove_or_move_coords_outside_and_read_classification_is_
     assert updated.json()['campus_location']['label'] == '중앙 광장'
 
 
-def test_old_coordinate_less_reports_remain_visible_and_editable(client, payload):
+def test_old_coordinate_less_reports_remain_visible_and_editable(client, payload, OWNER):
     legacy = {**payload, 'latitude':None, 'longitude':None}
     with client.app.state.session_factory() as db:
-        item = Item(**legacy, owner_token_hash=token_hash(OWNER['X-Owner-Token']))
+        from models import User
+        from sqlalchemy import select
+        item = Item(**legacy, author_user_id=db.scalar(select(User.id).where(User.username=='owner')))
         db.add(item); db.commit(); item_id = item.id
     path = f'/api/items/{item_id}'
     assert client.get(path).json()['campus_location'] is None

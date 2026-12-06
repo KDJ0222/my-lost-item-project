@@ -36,11 +36,11 @@ def ready(item):
     return bool(item.report_type == "found" and item.status == "open" and item.verification_profile)
 
 
-def configure_new(item, setup, owner_token):
+def configure_new(item, setup, user):
     if setup is None:
         return
-    if not owner_token:
-        raise HTTPException(401, "확인용 특징을 저장하려면 브라우저 식별 정보가 필요합니다.")
+    if not user:
+        raise HTTPException(401, "확인용 특징을 저장하려면 로그인해 주세요.")
     if item.report_type != "found":
         raise HTTPException(422, "습득 신고에만 확인용 특징을 설정할 수 있습니다.")
     validate_answers(setup.profile_id, setup.answers)

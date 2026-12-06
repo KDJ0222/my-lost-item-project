@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>계정 · 캠퍼스 찾음</title>
+  <link rel="stylesheet" href="/assets/css/site.css"><link rel="stylesheet" href="/assets/css/integration.css">
+  <script defer src="/assets/js/auth.js"></script><script defer src="/assets/js/auth-form.js"></script>
+</head>
+<body>
+  <header class="topbar"><div class="bar-inner"><a class="brand" href="/">↗ 캠퍼스 찾음</a></div></header>
+  <main class="account-shell"><section class="form-card">
+    <span class="eyebrow">MY CAMPUS</span><h1 id="account-title">로그인</h1>
+    <p>가입 즉시 캠퍼스의 분실물 연결에 참여할 수 있어요.</p>
+    <form id="account-form">
+      <label class="field">아이디<input name="username" autocomplete="username" required minlength="4" maxlength="32" pattern="[a-zA-Z0-9_]{4,32}" title="영문·숫자·밑줄 4~32자"></label>
+      <label class="field" data-signup hidden>표시 이름<input name="display_name" autocomplete="nickname" maxlength="50" disabled></label>
+      <label class="field" data-signup hidden>학번 (숫자 8자리)<input name="student_id" type="text" inputmode="numeric" autocomplete="off" minlength="8" maxlength="8" pattern="[0-9]{8}" title="숫자 8자리 학번을 입력해 주세요." disabled></label>
+      <label class="field">비밀번호 (10~128자)<input name="password" type="password" autocomplete="current-password" required minlength="10" maxlength="128"></label>
+      <label class="field" data-signup hidden>비밀번호 확인<input name="password_confirm" type="password" autocomplete="new-password" minlength="10" maxlength="128" disabled></label>
+      <p id="account-error" class="error-box" role="alert" aria-live="polite"></p>
+      <button class="button full" type="submit">로그인</button>
+    </form>
+    <p><a id="account-switch" href="/signup">회원가입</a></p><a href="/">공개 목록으로 돌아가기</a>
+  </section></main>
+</body></html>

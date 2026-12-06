@@ -179,7 +179,7 @@
       h('h3', null, readOnly ? '신고 위치' : required ? '지도에서 위치 선택 *' : '지도에서 위치 선택 (선택)'),
       !readOnly && h('p', {className:'muted'},
         '지도를 누르거나 핀을 옮겨 발견·분실 장소를 지정해 주세요. 층수·호실은 상세 위치에 입력해 주세요. ',
-        '현재 위치는 버튼을 누르고 권한을 허용할 때만 확인하며, 선택한 좌표는 신고 저장 후 다른 사람에게 표시됩니다.'),
+        '현재 위치는 버튼을 누르고 권한을 허용할 때만 확인합니다. 정확한 좌표는 작성자·관리자와 해당 물품의 1차 검증 통과자만 볼 수 있습니다.'),
       !readOnly && h('div', {className:'map-actions'},
         h('button', {type:'button', className:'button secondary', onClick:locate, disabled:disabled || locating || !supported || !catalog},
           locating ? '현재 위치 확인 중…' : '현재 위치 가져오기'),

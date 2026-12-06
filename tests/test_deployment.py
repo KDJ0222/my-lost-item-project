@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 
 from config import get_settings, validate_production
+from conftest import account_headers
 from database import make_engine
 from main import create_app
 from scripts.start_server import server_options
@@ -17,7 +18,8 @@ def production_settings(root):
                    database_url=f"sqlite:///{(root / 'database.db').as_posix()}",
                    upload_dir=root / "uploads", allowed_hosts=("testserver", "127.0.0.1"),
                    access_username="campus", access_password="test-only-strong-password",
-                   gemini_api_key="test-only-key", cors_origins=(), api_docs_enabled=False)
+                   gemini_api_key="test-only-key", cors_origins=(), api_docs_enabled=False,
+                   public_origin="https://testserver", cookie_secure=True)
 
 
 def credentials(settings):
@@ -28,10 +30,10 @@ def credentials(settings):
 def test_production_auth_static_boundaries_and_health(tmp_path):
     settings = production_settings(tmp_path / "persistent")
     app = create_app(db_engine=make_engine(settings.database_url), settings=settings)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="https://testserver") as client:
         assert client.get("/api/health").json() == {"status":"ok"}
         for path in ("/", "/api/items", "/assets/js/app.js"):
-            assert client.get(path).status_code == 401
+            assert client.get(path).status_code == 200
             assert client.get(path, headers=credentials(settings)).status_code == 200
         for path in ("/docs", "/openapi.json", "/.env", "/database.db", "/assets/uploads/test.png"):
             assert client.get(path, headers=credentials(settings)).status_code == 404
@@ -47,15 +49,35 @@ def test_restart_retains_database_photos_and_owner(tmp_path, payload, png):
     settings = production_settings(tmp_path / "persistent")
     headers = credentials(settings)
     app = create_app(db_engine=make_engine(settings.database_url), settings=settings)
-    with TestClient(app, headers=headers) as client:
+    with TestClient(app, base_url="https://testserver") as client:
+        headers = account_headers(client)
+        client.headers.update(headers)
         upload = client.post("/api/images", files={"file":("test.png", png, "image/png")}).json()["image_path"]
         saved = client.post("/api/items", json={**payload, "image_path":upload}).json()
         assert saved["is_mine"] is True
     new_app = create_app(db_engine=make_engine(settings.database_url), settings=settings)
-    with TestClient(new_app, headers=headers) as client:
+    with TestClient(new_app, base_url="https://testserver") as client:
+        client.headers.update(headers)
         assert client.get(f"/api/items/{saved['id']}").json() == saved
         assert client.get(upload).content == png
     assert settings.upload_dir.joinpath(upload.rsplit("/", 1)[-1]).exists()
+
+
+def test_production_session_cookie_is_secure_and_not_sent_over_http(tmp_path):
+    settings = production_settings(tmp_path)
+    app = create_app(db_engine=make_engine(settings.database_url), settings=settings)
+    with TestClient(app, base_url="https://testserver") as client:
+        response = client.get('/api/auth/csrf')
+        cookie = response.headers['set-cookie']
+        assert cookie.startswith('__Host-campus-session=')
+        assert all(value in cookie for value in ('Secure', 'HttpOnly', 'SameSite=lax', 'Path=/'))
+        assert 'Domain=' not in cookie
+        token = response.json()['csrf_token']
+        assert client.post('/api/auth/register', headers={'X-CSRF-Token':token, 'Origin':'https://testserver'}, json={
+            'username':'secure_user', 'display_name':'학생', 'student_id':'12345678', 'password':'test-password-123',
+            'password_confirm':'test-password-123'}).status_code == 201
+        assert client.get('/api/auth/me').json()['user'] is not None
+        assert client.get('http://testserver/api/auth/me').json()['user'] is None
 
 
 def test_production_rejects_unowned_registration_and_legacy_edit(tmp_path, payload):
@@ -64,19 +86,20 @@ def test_production_rejects_unowned_registration_and_legacy_edit(tmp_path, paylo
     app = create_app(db_engine=make_engine(settings.database_url), settings=settings)
     headers = credentials(settings)
     no_owner = {"Authorization":headers["Authorization"]}
-    with TestClient(app) as client:
+    with TestClient(app, base_url="https://testserver") as client:
         assert client.post("/api/items", headers=no_owner, json=payload).status_code == 401
         with app.state.session_factory() as db:
             legacy = Item(**payload)
             db.add(legacy)
             db.commit()
             legacy_id = legacy.id
-        assert client.put(f"/api/items/{legacy_id}", headers=headers, json=payload).status_code == 403
+        actor = account_headers(client)
+        assert client.put(f"/api/items/{legacy_id}", headers=actor, json=payload).status_code == 403
 
 
 @pytest.mark.parametrize("change", [
-    {"data_dir":None}, {"access_password":""}, {"access_password":"short"},
-    {"access_password":"change_this_password_please"}, {"access_username":""},
+    {"data_dir":None}, {"public_origin":""}, {"public_origin":"http://testserver"},
+    {"cookie_secure":False}, {"cors_origins":("*",)}, {"session_hours":0},
     {"gemini_api_key":""}, {"gemini_api_key":"your_gemini_api_key"},
     {"allowed_hosts":()}, {"allowed_hosts":("*",)},
     {"database_url":"sqlite:///:memory:"},
@@ -117,7 +140,7 @@ def test_health_reports_database_failure_without_leaking_details(tmp_path, monke
     settings = production_settings(tmp_path)
     engine = make_engine(settings.database_url)
     app = create_app(db_engine=engine, settings=settings)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="https://testserver") as client:
         monkeypatch.setattr(engine, "connect", Mock(side_effect=OperationalError("secret-database-url", {}, Exception("detail"))))
         response = client.get("/api/health")
         assert response.status_code == 503

@@ -8,6 +8,20 @@
   const settingsMode=params.get('mode')==='settings';
   const base='/api/items/'+itemId+'/ownership';
   const button=(label,onClick,variant='',props={})=>h('button',{type:'button',className:'btn '+variant,onClick,...props},label);
+  function VerifiedDetails({attemptId}) {
+    const [photo,setPhoto]=React.useState(null),[error,setError]=React.useState('');
+    React.useEffect(()=>{let active=true;setPhoto(null);setError('');
+      api('/api/items/'+itemId).then(value=>{if(active)setPhoto(value);}).catch(error=>{if(active)setError(error.message);});
+      return()=>{active=false;};
+    },[attemptId]);
+    return h('section',{className:'verified-photo','aria-label':'1차 검증 후 공개된 사진과 상세 위치'},h('h3',null,'등록된 물품 사진과 상세 위치'),
+      error?h('p',{role:'alert'},error):!photo?h('p',{role:'status'},'사진과 위치를 확인하는 중입니다…'):
+      h(React.Fragment,null,h('p',null,'건물: '+photo.building),
+        h('p',null,photo.location_locked?'상세 위치는 1차 검증 후 공개':'상세 위치: '+photo.location),
+        photo.latitude != null && photo.longitude != null && h('p',{className:'subtext'},'지도 좌표: '+photo.latitude.toFixed(6)+', '+photo.longitude.toFixed(6)),
+        photo.image_path?h('img',{src:photo.image_path,alt:photo.title+' 등록 사진'}):
+        h('p',null,photo.image_locked?'검증 정보가 변경되어 사진을 볼 수 없습니다. 최신 질문으로 다시 확인해 주세요.':'등록된 사진이 없습니다.')));
+  }
   function App(){
     const [challenge,setChallenge]=React.useState(null),[item,setItem]=React.useState(null);
     const [settings,setSettings]=React.useState({profile_id:'',answers:{}}),[revision,setRevision]=React.useState(0);
@@ -37,9 +51,10 @@
     function resultView(){const passed=result.kind==='secondary';return h('section',{className:'work-card result-card'},h('span',{className:'badge '+(passed?'':'failed')},passed?'1차 검증 통과':'등록 정보와 불일치'),
       h('div',{className:'result-hero '+(passed?'pass':'fail')},h('div',{className:'result-icon','aria-hidden':true},passed?'✓':'×'),h('h2',{ref:resultHeading,tabIndex:-1},passed?'1차 검증을 통과했어요':'등록된 물건의 특징과 달라요'),h('p',null,passed?(result.match==='exact'?'선택한 특징이 등록된 확인용 특징과 모두 일치합니다.':'핵심 특징이 모두 일치하며 부가 특징에만 차이가 있습니다.'):'핵심 특징이 일치하지 않습니다. 정답과 틀린 항목은 공개하지 않습니다.')),
       h('dl',{className:'result-summary'},h('div',null,h('dt',null,'검증 기록'),h('dd',null,'#'+result.attempt_id)),h('div',null,h('dt',null,'처리 시각'),h('dd',null,new Date(result.created_at).toLocaleString('ko-KR'))),h('div',null,h('dt',null,'저장 상태'),h('dd',null,'서버에 검증 결과 저장 완료'))),
+      passed&&h(VerifiedDetails,{attemptId:result.attempt_id}),
       passed&&h('div',{className:'next-stage'},h('span',{className:'next-stage-icon','aria-hidden':true},'Ⅱ'),h('div',null,h('span',{className:'badge paused'},'준비 중'),h('h3',null,'2차 검증 대상입니다'),h('p',null,'2차 검증은 아직 구현하지 않았습니다. 소유 승인·물건 인계·신고 해결 처리는 진행되지 않습니다.')),button('2차 검증 준비 중',null,'secondary',{disabled:true})),
       h('div',{className:'result-actions'},button('답변 다시 선택하기',()=>{setResult(null);setAttempted(false);setError('');},'secondary')));}
-    return h(React.Fragment,null,h('header',{className:'topbar'},h('div',{className:'bar'},h('a',{href:'/',className:'brand'},h('span',{className:'brand-symbol'},'✓'),'캠퍼스 찾음'),h('span',{className:'prototype'},'실제 등록 물품 · 서버 연동'))),
+    return h(React.Fragment,null,h('header',{className:'topbar'},h('div',{className:'bar'},h('a',{href:'/',className:'brand'},h('span',{className:'brand-symbol'},'✓'),'캠퍼스 찾음'),h('span',{className:'prototype'},window.CampusAuth.user?.display_name), button('로그아웃',()=>window.CampusAuth.logout().catch(error=>setError(error.message)),'secondary'))),
       h('main',{className:'shell'},h('div',{className:'breadcrumb'},h('a',{href:'/'},'물품 목록'),h('span',null,'/'),h('span',null,settingsMode?'확인용 특징 설정':'1차 소유 확인')),
         h('div',{className:'intro'},h('div',null,h('p',{className:'eyebrow'},'A LITTLE PROOF, A SAFE RETURN'),h('h1',null,settingsMode?'주인 확인에 사용할 특징을 설정해 주세요':'내 물건의 특징을 선택해 주세요'),h('p',null,settingsMode?'등록자만 설정하고 조회할 수 있는 비공개 입력값입니다.':'등록된 확인용 특징과 서버에서 자동으로 비교합니다.'))),
         loading?h('p',{role:'status'},'물품 정보를 불러오는 중입니다…'):
@@ -54,5 +69,5 @@
         h('footer',null,h('span',null,h('strong',null,'캠퍼스 찾음'),'1차 검증 · 서버 저장'),h('a',{href:'/'},'물품 목록으로'))));
   }
   class ErrorBoundary extends React.Component{constructor(props){super(props);this.state={failed:false};}static getDerivedStateFromError(){return{failed:true};}render(){return this.state.failed?h('p',{className:'boot',role:'alert'},'화면을 불러오지 못했습니다. 새로고침해 주세요.'):this.props.children;}}
-  ReactDOM.createRoot(document.getElementById('ownership-live')).render(h(ErrorBoundary,null,h(App)));
+  window.CampusAuth.ready.then(user => {if (!user) {window.CampusAuth.login(); return;} ReactDOM.createRoot(document.getElementById('ownership-live')).render(h(ErrorBoundary,null,h(App)));}).catch(() => {document.getElementById('ownership-live').textContent='로그인 정보를 확인하지 못했습니다. 새로고침해 주세요.';});
 })();

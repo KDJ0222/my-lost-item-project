@@ -114,6 +114,9 @@ def test_report_database_failure_removes_new_file(client, png, monkeypatch):
     monkeypatch.setattr(items, "analyze_image", Mock(return_value=analysis()))
     session = Mock()
     session.commit.side_effect = SQLAlchemyError("simulated failure")
+    from services.auth import optional_user
+    from models import User
+    client.app.dependency_overrides[optional_user] = lambda: User(id=1, display_name="테스터", username="owner", role="user")
     client.app.dependency_overrides[get_db] = lambda: session
     try:
         response = client.post("/api/items/report", data={

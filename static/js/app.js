@@ -21,7 +21,7 @@ const labels = {title:'물품 이름',category:'물품 종류',location:'장소'
 
 async function api(path, options = {}) {
   const headers = new Headers(options.headers);
-  headers.set('X-Owner-Token', identity);
+  // Legacy identity is sent only by the explicit import action.
   let response;
   try { response = await fetch(path, {...options, headers, cache:'no-store'}); }
   catch (error) {
@@ -43,9 +43,9 @@ async function api(path, options = {}) {
 }
 
 function present(item) {
-  const building = buildings.slice(1).find(b => item.location === b || item.location.startsWith(b + ' '));
-  return {...item, building:building || '기타',
-    place:building ? item.location.slice(building.length).trim() : item.location,
+  const matchedBuilding = buildings.slice(1).find(b => item.location === b || item.location.startsWith(b + ' '));
+  return {...item, building:item.building || matchedBuilding || '기타',
+    place:item.location_locked ? '' : matchedBuilding ? item.location.slice(matchedBuilding.length).trim() : item.location,
     kind:item.report_type === 'lost' ? '분실' : '발견',
     image:item.image_path, icon:'📦',
     date:item.event_date || new Date(item.created_at).toLocaleDateString('sv-SE'),
@@ -84,7 +84,7 @@ function initialReportFields(item = null) {
     building:display?.building || '학생회관', place:display?.place || '',
     date:item ? (item.event_date || '') : today(), keywords:(item?.keywords || []).join(', '),
     description:item?.description || '', color:item?.color || '', material:item?.material || '',
-    contact:item?.contact || '', author:item?.author || '테스트 사용자',
+    contact:item?.contact || '', author:item?.author || window.CampusAuth?.user?.display_name || '사용자',
     latitude:item?.latitude ?? null, longitude:item?.longitude ?? null};
 }
 
@@ -105,9 +105,11 @@ function reportPayload(fields, imagePath, kind, original = null) {
 
 function ItemCard({item, onOpen}) {
   return h('button', {type:'button', className:'item-card', onClick:() => onOpen(item.id)},
-    h('div', {className:'item-image'}, item.image ? h('img', {src:item.image, alt:item.title, loading:'lazy'}) : h('span', {'aria-hidden':true}, item.icon),
+    h('div', {className:'item-image'}, item.image ? h('img', {src:item.image, alt:item.title, loading:'lazy'}) :
+      item.image_locked ? h('div', {className:'locked-photo'}, h('span', {'aria-hidden':true}, '🔒'), h('small', null, item.report_type === 'found' ? '1차 검증 후 사진 공개' : '작성자·관리자 전용 사진')) : h('span', {'aria-hidden':true}, item.icon),
       h('span', {className:'status ' + (item.status === 'resolved' ? 'resolved' : item.kind === '분실' ? 'lost' : '')}, item.status === 'resolved' ? '해결 완료' : item.kind === '발견' ? '보관 중' : '찾고 있어요')),
-    h('div', {className:'card-copy'}, h('small', null, item.building), h('h3', null, item.title), h('p', null, item.place || item.location),
+    h('div', {className:'card-copy'}, h('small', null, item.building), h('h3', null, item.title),
+      h('p', null, item.location_locked ? '상세 위치는 1차 검증 후 공개' : item.place || item.location),
       h('div', {className:'tags'}, ...item.keywords.slice(0, 3).map((keyword, i) => h('span', {key:i}, '#' + keyword))),
       h('div', {className:'card-bottom'}, h('span', null, item.dateLabel + ' ' + item.date), h('span', null, item.is_mine ? '내 등록' : item.author))));
 }
@@ -249,20 +251,49 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
             onChange:e => {const building = e.target.value; setFields(prev => applyReportBuilding(prev, building)); setError('');}}, ...buildings.slice(1).map(b => h('option', {key:b, value:b}, b)))),
         h('p', {className:'field-hint'}, kind === '분실' ? '예상 분실 장소를 직접 선택할 수 있어요. 장소를 바꾸면 기존 지도 위치가 제거됩니다. 지도는 선택 사항입니다.' : '지도 위치를 선택하면 건물 이름 또는 운동장·중앙 광장·길이 자동으로 입력됩니다.'),
         field('상세 위치' + (item ? '' : ' *'), 'place', 'text', {required:!item, maxLength:item ? 200 : 120, placeholder:'예: 2층 휴게 공간 테이블'}),
+        h('p', {className:'field-hint'}, '건물명은 공개합니다. 상세 위치와 정확한 지도 좌표는 작성자·관리자 또는 해당 물품의 1차 검증 통과자만 볼 수 있어요.'),
         h(window.CampusMap, {value:fields, locationKey:fields.building, disabled:Boolean(busy), required:mapCoordinatesRequired(kind, item),
           onChange:point => {setFields(prev => applyMapPoint(prev, point)); setError('');}}),
         h('div', {className:'form-row'}, field('색상', 'color', 'text', {maxLength:50, placeholder:'예: 검정'}), field('재질', 'material', 'text', {maxLength:100, placeholder:'예: 가죽'})),
         field('키워드', 'keywords', 'text', {maxLength:1000, placeholder:'색상, 재질, 특징 (쉼표로 구분)'}),
-        h('label', {className:'field'}, '기타 설명', h('textarea', {name:'description', value:fields.description, onChange:e => setFields(prev => ({...prev, description:e.target.value})), rows:4, maxLength:3000, placeholder:'공개 가능한 특징이나 보관 장소를 적어 주세요.'})),
-        h('div', {className:'form-row'}, field('작성자 *', 'author', 'text', {required:true, maxLength:50}), field('연락처' + (item ? '' : ' *'), 'contact', 'text', {required:!item, maxLength:200, placeholder:'연락 가능한 이메일 등'})),
+        h('label', {className:'field'}, '기타 설명 (공개)', h('textarea', {name:'description', value:fields.description, onChange:e => setFields(prev => ({...prev, description:e.target.value})), rows:4, maxLength:3000, placeholder:'공개 가능한 물품 특징을 적어 주세요. 상세 위치는 위의 전용 입력란에 적어 주세요.'})),
+        h('div', {className:'form-row'}, field('작성자 *', 'author', 'text', {required:true, maxLength:50, readOnly:true}), field('연락처' + (item ? '' : ' *'), 'contact', 'text', {required:!item, maxLength:200, placeholder:'연락 가능한 이메일 등'})),
         h('p', {className:'muted'}, '연락처는 물품 상세 화면에 표시됩니다. 공개 가능한 연락용 이메일 등을 입력해 주세요.'),
         !item && kind === '발견' && window.OwnershipUI && h(window.OwnershipUI.Editor, {value:verification, onChange:setVerification, disabled:Boolean(busy)}),
-        item && kind === '발견' && h('p', {className:'field-hint'}, h('a', {href:'/ownership-check?item_id='+item.id+'&mode=settings'}, '소유 확인용 비공개 특징은 별도 설정 화면에서 변경합니다.')),
+        item?.is_mine && kind === '발견' && h('p', {className:'field-hint'}, h('a', {href:'/ownership-check?item_id='+item.id+'&mode=settings'}, '소유 확인용 비공개 특징은 별도 설정 화면에서 변경합니다.')),
         error && h('div', {className:'info-box error-box', role:'alert'}, error),
         h('button', {type:'submit', className:'button full', disabled:Boolean(busy) || outside}, outside ? '캠퍼스 외부 · 등록 불가' : busy === 'save' ? '저장 중…' : item ? '수정 내용 저장' : '등록하기 ↗'))));
 }
 
+function AdminReference({itemId}) {
+  const [reference, setReference] = useState(null), [loading, setLoading] = useState(false), [error, setError] = useState('');
+  const request = useRef(null);
+  useEffect(() => () => request.current?.abort(), []);
+  async function show() {
+    if (loading) return;
+    const controller = new AbortController(); request.current = controller;
+    setLoading(true); setError('');
+    try {
+      const [data, catalog] = await Promise.all([
+        api('/api/admin/items/'+itemId+'/ownership/reference', {signal:controller.signal}), window.OwnershipUI.profiles(),
+      ]);
+      if (!controller.signal.aborted) setReference({...data, profile:catalog.profiles.find(value => value.id === data.profile_id)});
+    } catch (error) {if (!controller.signal.aborted) setError(error.message);}
+    finally {if (!controller.signal.aborted) setLoading(false);}
+  }
+  return h('section', {className:'admin-reference', 'aria-label':'관리자용 소유 확인 정답'},
+    h('h3', null, '관리자용 소유 확인 정답'),
+    reference ? h(React.Fragment, null,
+      reference.profile ? h(React.Fragment, null, h('p', {className:'muted'}, reference.profile.label+' · 등록 버전 '+reference.revision),
+        h('dl', null, ...reference.profile.fields.map(field => h('div', {key:field.id}, h('dt', null, field.label),
+          h('dd', null, field.options.find(option => option.value === reference.answers[field.id])?.label || '미등록'))))) : h('p', null, '등록된 소유 확인용 정답이 없습니다.'),
+      button('정답 숨기기', () => {setReference(null);setError('');}, 'button secondary')) :
+      button(loading ? '불러오는 중…' : '소유 확인용 정답 보기', show, 'button secondary', {disabled:loading}),
+    error && h('p', {className:'error-box',role:'alert'}, error));
+}
+
 function Detail({item, onClose, onDeleted, onEdit, onUpdated, onBusy, notify}) {
+  const canManage = item.is_mine || window.CampusAuth?.user?.role === 'admin';
   const dialog = useRef(null);
   const busyRef = useRef(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -308,37 +339,126 @@ function Detail({item, onClose, onDeleted, onEdit, onUpdated, onBusy, notify}) {
   return h('div', {className:'modal-backdrop', onClick:event => {if (event.target === event.currentTarget && !busy) onClose();}},
     h('section', {ref:dialog, className:'modal', role:'dialog', 'aria-modal':true, 'aria-labelledby':'detail-title'},
       button('✕ 닫기', onClose, 'close-button', {disabled:busy}),
-      h('div', {className:'detail-image'}, item.image ? h('img', {src:item.image, alt:item.title}) : h('span', {'aria-hidden':true}, item.icon)),
+      h('div', {className:'detail-image'}, item.image ? h('img', {src:item.image, alt:item.title}) :
+        item.image_locked ? h('div', {className:'locked-photo',role:'status'}, h('span', {'aria-hidden':true}, '🔒'),
+          h('p', null, item.report_type === 'found' ? '사진은 이 물품의 1차 검증을 통과한 뒤 볼 수 있어요.' : '이 신고 사진은 작성자와 관리자만 볼 수 있어요.')) : h('span', {'aria-hidden':true}, item.icon)),
       h('div', {className:'detail-copy'}, h('span', {className:'eyebrow'}, item.kind + ' 신고 · ' + (item.is_mine ? '내 등록' : item.author)),
         h('h2', {id:'detail-title'}, item.title),
         h('span', {className:'report-status ' + item.status, role:'status'}, item.status === 'resolved' ? '해결 완료' : '진행 중'),
         h('dl', null, ...[
-          ['장소', item.location], [item.dateLabel, item.date], ['종류', item.category],
+          ['건물', item.building || item.location],
+          ['상세 위치', item.location_locked ? '상세 위치는 1차 검증 후 공개' : item.place || '미입력'],
+          [item.dateLabel, item.date], ['종류', item.category],
           ['특징', item.keywords.join(', ') || '미입력'], ['설명', item.description || '미입력'],
           ['작성자', item.author], ['연락처', item.contact || '등록된 연락처가 없습니다.'],
         ].map(([term, value]) => h('div', {key:term}, h('dt', null, term), h('dd', null, value)))),
-        h(window.CampusMap, {key:item.id, value:item, readOnly:true}),
+        item.location_locked ? h('div', {className:'info-box',role:'status'}, '상세 위치는 1차 검증 후 공개') :
+          h(window.CampusMap, {key:item.id, value:item, readOnly:true}),
         h('div', {className:'info-box'}, '연락처로 문의하고, 공개되지 않은 물품 특징을 확인한 뒤 인계해 주세요.'),
         item.kind === '발견' && (item.is_mine ? h('p', null, h('a', {className:'button secondary', href:'/ownership-check?item_id='+item.id+'&mode=settings'}, '소유 확인용 특징 설정')) :
           item.ownership_check_available && h('p', null, h('a', {className:'button', href:'/ownership-check?item_id='+item.id}, '내 물건인지 1차 검증하기'))),
+        item.kind === '발견' && window.CampusAuth?.user?.role === 'admin' && h(AdminReference, {itemId:item.id}),
         error && h('div', {className:'info-box error-box', role:'alert'}, error),
-        item.is_mine && !confirmDelete && h('div', {className:'dialog-actions'},
+        canManage && !confirmDelete && h('div', {className:'dialog-actions'},
           button('신고 수정', () => onEdit(item), 'button secondary', {disabled:busy}),
           button(busy ? '처리 중…' : item.status === 'resolved' ? '진행 중으로 되돌리기' : '해결 완료로 표시', changeStatus, 'button', {disabled:busy})),
-        item.is_mine && (confirmDelete ? h('div', null,
+        canManage && (confirmDelete ? h('div', null,
           h('p', {className:'muted'}, '이 신고를 삭제할까요? 삭제한 신고는 목록에서 사라집니다.'),
           h('div', {className:'dialog-actions'}, button(busy ? '삭제 중…' : '삭제 확인', remove, 'button danger', {disabled:busy}), button('취소', () => setConfirmDelete(false), 'button secondary', {disabled:busy}))) :
-          button('내 등록 삭제', () => setConfirmDelete(true), 'button danger', {disabled:busy})))));
+          button(item.is_mine ? '내 등록 삭제' : '관리자로 삭제', () => setConfirmDelete(true), 'button danger', {disabled:busy})))));
+}
+
+function AdminAccounts({onBusy, notify}) {
+  const [users, setUsers] = useState([]), [offset, setOffset] = useState(0), [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true), [error, setError] = useState(''), [revision, setRevision] = useState(0);
+  const [editing, setEditing] = useState(null), [deleting, setDeleting] = useState(null), [confirmation, setConfirmation] = useState('');
+  const [pending, setPending] = useState(false);
+  const [resetting, setResetting] = useState(null), [newPassword, setNewPassword] = useState(''), [confirmPassword, setConfirmPassword] = useState('');
+  useEffect(() => {
+    const controller = new AbortController(); setLoading(true); setError(''); setUsers([]);
+    api('/api/admin/users?offset='+offset+'&limit=20', {signal:controller.signal}).then(values => {
+      if (!controller.signal.aborted) {setUsers(values); setHasMore(values.length === 20);}
+    }).catch(error => {if (!controller.signal.aborted) setError(error.message);})
+      .finally(() => {if (!controller.signal.aborted) setLoading(false);});
+    return () => controller.abort();
+  }, [offset, revision]);
+  async function save(event) {
+    event.preventDefault(); if (pending) return;
+    if (!/^[a-zA-Z0-9_]{4,32}$/.test(editing.username) || !editing.display_name.trim() || editing.display_name.trim().length > 50) {setError('아이디는 영문·숫자·밑줄 4~32자, 표시 이름은 1~50자로 입력해 주세요.'); return;}
+    if (editing.student_id && !/^[0-9]{8}$/.test(editing.student_id)) {setError('학번은 숫자 8자리로 입력해 주세요.'); return;}
+    setPending(true); onBusy(true); setError('');
+    try {
+      const saved = await api('/api/admin/users/'+editing.id, {method:'PUT', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({username:editing.username, display_name:editing.display_name.trim(), student_id:editing.student_id || null})});
+      setUsers(values => values.map(value => value.id === saved.id ? saved : value)); setEditing(null);
+      notify('계정 정보를 수정했습니다. 해당 사용자는 모든 기기에서 다시 로그인해야 합니다.');
+    } catch (error) {setError(error.message);} finally {setPending(false); onBusy(false);}
+  }
+  async function remove(event) {
+    event.preventDefault(); if (pending || confirmation !== deleting.username) return;
+    setPending(true); onBusy(true); setError('');
+    try {
+      await api('/api/admin/users/'+deleting.id, {method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({confirm_username:confirmation})});
+      setDeleting(null); setConfirmation(''); setRevision(value => value+1);
+      notify('계정을 삭제하고 로그인 세션을 폐기했습니다. 기존 신고와 사진은 보존됩니다.');
+    } catch (error) {setError(error.message);} finally {setPending(false); onBusy(false);}
+  }
+  function clearReset() {setResetting(null);setNewPassword('');setConfirmPassword('');setConfirmation('');setError('');}
+  async function resetPassword(event) {
+    event.preventDefault(); if (pending) return;
+    if (newPassword.length < 10 || newPassword.length > 128 || newPassword !== confirmPassword) {setError('새 비밀번호는 10~128자이며 확인 값과 같아야 합니다.'); return;}
+    if (confirmation !== resetting.username) {setError('대상 계정의 아이디를 정확히 입력해 주세요.'); return;}
+    setPending(true); onBusy(true); setError('');
+    try {
+      await api('/api/admin/users/'+resetting.id+'/password', {method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({confirm_username:confirmation,password:newPassword,password_confirm:confirmPassword})});
+      clearReset(); notify('비밀번호를 재설정하고 해당 사용자의 모든 로그인 세션을 폐기했습니다. 새 비밀번호로 다시 로그인해야 합니다.');
+    } catch (error) {setNewPassword('');setConfirmPassword('');setError(error.message);}
+    finally {setPending(false); onBusy(false);}
+  }
+  const editField = (label, name, props={}) => h('label', {className:'field'}, label,
+    h('input', {name, value:editing[name] || '', disabled:pending, onChange:event => setEditing({...editing,[name]:event.target.value}), ...props}));
+  return h('section', {className:'admin-accounts', 'aria-label':'일반 계정 관리'},
+    h('h2', null, '일반 계정 관리'), h('p', {className:'muted'}, '아이디·표시 이름·학번을 수정하거나 계정을 삭제할 수 있습니다. 수정·삭제하면 해당 사용자의 모든 로그인 세션이 폐기됩니다.'),
+    loading && h('p', {role:'status'}, '계정 목록을 불러오는 중입니다…'),
+    error && h('div', {className:'info-box error-box',role:'alert'}, error, !editing && !deleting && !resetting && button('다시 불러오기', () => setRevision(value=>value+1), 'text-button')),
+    resetting && h('form', {className:'admin-account-editor',onSubmit:resetPassword,autoComplete:'off'}, h('h3', null, '비밀번호 재설정 · '+resetting.username),
+      h('p', null, '기존 비밀번호는 복원할 수 없는 해시로 저장되어 조회할 수 없습니다. 새 비밀번호를 지정하면 모든 기기에서 로그아웃됩니다.'),
+      h('label', {className:'field'}, '대상 계정 아이디 확인', h('input', {value:confirmation,onChange:event=>setConfirmation(event.target.value),required:true,disabled:pending,autoComplete:'off'})),
+      h('label', {className:'field'}, '새 비밀번호 (10~128자)', h('input', {type:'password',value:newPassword,onChange:event=>setNewPassword(event.target.value),required:true,minLength:10,maxLength:128,autoComplete:'new-password',disabled:pending})),
+      h('label', {className:'field'}, '새 비밀번호 확인', h('input', {type:'password',value:confirmPassword,onChange:event=>setConfirmPassword(event.target.value),required:true,minLength:10,maxLength:128,autoComplete:'new-password',disabled:pending})),
+      h('div', {className:'dialog-actions'}, h('button', {type:'submit',className:'button',disabled:pending||confirmation!==resetting.username},pending?'재설정 중…':'비밀번호 재설정 저장'),button('재설정 취소',clearReset,'button secondary',{disabled:pending}))),
+    editing && h('form', {className:'admin-account-editor',onSubmit:save}, h('h3', null, '계정 수정 · '+editing.username),
+      editField('아이디','username',{required:true,minLength:4,maxLength:32,pattern:'[a-zA-Z0-9_]{4,32}',autoComplete:'off'}),
+      editField('표시 이름','display_name',{required:true,maxLength:50}),
+      editField('학번 (숫자 8자리, 기존 학번 없는 계정은 비워둘 수 있음)','student_id',{minLength:8,maxLength:8,pattern:'[0-9]{8}',inputMode:'numeric'}),
+      h('div', {className:'dialog-actions'}, h('button', {type:'submit',className:'button',disabled:pending},pending?'저장 중…':'계정 수정 저장'),button('수정 취소',()=>{setEditing(null);setError('');},'button secondary',{disabled:pending}))),
+    deleting && h('form', {className:'admin-account-editor',onSubmit:remove}, h('h3', null, '계정 삭제 · '+deleting.username),
+      h('p', null, '삭제하면 로그인할 수 없습니다. 기존 신고·사진·소유 검증 기록과 중복 가입 방지용 계정 정보는 보존하며, 같은 아이디·학번으로 다시 가입할 수 없습니다.'),
+      h('label', {className:'field'}, '삭제 확인을 위해 아이디를 입력하세요', h('input', {value:confirmation,disabled:pending,autoComplete:'off',onChange:event=>setConfirmation(event.target.value)})),
+      h('div', {className:'dialog-actions'}, h('button', {type:'submit',className:'button danger',disabled:pending||confirmation!==deleting.username},pending?'삭제 중…':'계정 삭제 확인'),button('삭제 취소',()=>{setDeleting(null);setConfirmation('');setError('');},'button secondary',{disabled:pending}))),
+    !loading && !editing && !deleting && !resetting && h('div', {className:'admin-user-list'}, ...users.map(user => h('article', {key:user.id,className:'admin-user-card'},
+      h('div', null, h('h3', null, user.display_name), h('p', null, '아이디: '+user.username), h('p', {className:'muted'}, '학번: '+(user.student_id || '미등록'))),
+      h('div', {className:'dialog-actions'},button('계정 수정',()=>{setEditing({...user});setError('');},'button secondary'),button('비밀번호 재설정',()=>{clearReset();setResetting(user);},'button secondary'),button('계정 삭제',()=>{setDeleting(user);setConfirmation('');setError('');},'button danger')))),
+      !users.length && h('p', {className:'empty'}, '일반 사용자 계정이 없습니다.')),
+    !editing && !deleting && !resetting && h('div', {className:'dialog-actions'},button('이전 계정 목록',()=>setOffset(value=>Math.max(0,value-20)),'button secondary',{disabled:loading||offset===0}),button('다음 계정 목록',()=>setOffset(value=>value+20),'button secondary',{disabled:loading||!hasMore})));
 }
 
 function App() {
-  const [page, setPage] = useState('home'), [query, setQuery] = useState(''), [building, setBuilding] = useState('전체'), [kind, setKind] = useState('전체');
+  const [page, setPage] = useState(() => {const value = new URLSearchParams(location.search).get('view'); return ['mine','report','admin'].includes(value) ? value : 'home';}), [query, setQuery] = useState(''), [building, setBuilding] = useState('전체'), [kind, setKind] = useState('전체');
   const [status, setStatus] = useState(''), [editing, setEditing] = useState(null);
   const [items, setItems] = useState([]), [loading, setLoading] = useState(true), [moreBusy, setMoreBusy] = useState(false), [hasMore, setHasMore] = useState(false);
-  const [error, setError] = useState(''), [message, setMessage] = useState(''), [selected, setSelected] = useState(null), [reportKind, setReportKind] = useState('발견');
+  const [error, setError] = useState(''), [message, setMessage] = useState(''), [selected, setSelected] = useState(null), [reportKind, setReportKind] = useState(() => new URLSearchParams(location.search).get('kind') === 'lost' ? '분실' : '발견');
   const [revision, setRevision] = useState(0), [busy, setBusy] = useState(false);
+  const account = window.CampusAuth?.user;
   const listAbort = useRef(null);
   const viewVersion = useRef(0);
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (page === 'home') {url.searchParams.delete('view'); url.searchParams.delete('kind');}
+    else {url.searchParams.set('view', page); if (page === 'report') url.searchParams.set('kind', reportKind === '분실' ? 'lost' : 'found');}
+    history.replaceState(null, '', url.pathname + url.search);
+  }, [page, reportKind]);
   function params(offset = 0) {
     const value = new URLSearchParams({offset:String(offset), limit:'20'});
     if (status) value.set('status', status);
@@ -357,7 +477,7 @@ function App() {
     setLoading(true); setMoreBusy(false); setError(''); setItems([]); setHasMore(false);
     const timer = setTimeout(async () => {
       try {
-        const result = await api('/api/items?' + params(), {signal:controller.signal});
+        const result = await api((page === 'admin' ? '/api/items/admin/list?' : '/api/items?') + params(), {signal:controller.signal});
         if (!controller.signal.aborted) {setItems(result.map(present)); setHasMore(result.length === 20);}
       } catch (err) {if (!controller.signal.aborted) setError(err.message);}
       finally {if (!controller.signal.aborted) setLoading(false);}
@@ -369,19 +489,19 @@ function App() {
     const version = viewVersion.current;
     setMoreBusy(true);
     try {
-      const result = await api('/api/items?' + params(items.length), {signal:listAbort.current.signal});
+      const result = await api((page === 'admin' ? '/api/items/admin/list?' : '/api/items?') + params(items.length), {signal:listAbort.current.signal});
       if (version === viewVersion.current) {setItems(prev => [...prev, ...result.map(present).filter(x => !prev.some(y => y.id === x.id))]); setHasMore(result.length === 20);}
     } catch (err) {if (err.name !== 'AbortError' && version === viewVersion.current) setMessage(err.message);}
     finally {if (version === viewVersion.current) setMoreBusy(false);}
   }
-  function navigate(next) {if (!busy) {setPage(next); setSelected(null); setEditing(null); setMessage(''); window.scrollTo({top:0});}}
-  function report(type) {if (!busy) {setReportKind(type); navigate('report');}}
+  function navigate(next) {if (['mine','report','admin'].includes(next) && !account) {window.CampusAuth.login('/?view='+next); return;} if (!busy) {setPage(next); setSelected(null); setEditing(null); setMessage(''); window.scrollTo({top:0});}}
+  function report(type) {if (!account) {window.CampusAuth.login('/?view=report&kind=' + (type === '분실' ? 'lost' : 'found')); return;} if (!busy) {setReportKind(type); navigate('report');}}
   async function openItem(id) {
     try {setSelected(present(await api('/api/items/' + id)));}
     catch (err) {setMessage(err.message);}
   }
   function editItem(item) {
-    if (busy || !item.is_mine) return;
+    if (busy || (!item.is_mine && account?.role !== 'admin')) return;
     setEditing(item); setReportKind(item.report_type === 'lost' ? '분실' : '발견');
     setSelected(null); setPage('report'); setMessage(''); window.scrollTo({top:0});
   }
@@ -390,6 +510,9 @@ function App() {
       h('option', {value:''}, '전체 상태'), h('option', {value:'open'}, '진행 중'), h('option', {value:'resolved'}, '해결 완료'));
   }
   function cards(values) {return h('div', {className:'grid'}, ...values.map(item => h(ItemCard, {key:item.id, item, onOpen:openItem})));}
+  async function importLegacy() {
+    try {const result = await api('/api/items/import-legacy', {method:'POST', headers:{'X-Owner-Token':identity}}); setMessage(result.imported_count+'개의 이전 신고를 계정에 연결했습니다.'); setRevision(x => x+1);} catch (error) {setMessage(error.message);}
+  }
   const loadingView = loading && h('div', {className:'loading-text', role:'status'}, '물품을 불러오고 있어요…');
   const errorView = error && h('div', {className:'empty error-box', role:'alert'}, error, h('div', null, button('다시 불러오기', () => setRevision(x => x + 1), 'button secondary')));
   const moreView = !loading && !error && hasMore && h('div', {className:'load-more'}, button(moreBusy ? '불러오는 중…' : '더 불러오기', loadMore, 'button secondary', {disabled:moreBusy}));
@@ -397,7 +520,7 @@ function App() {
     h('header', {className:'topbar'}, h('div', {className:'bar-inner'},
       button(h(React.Fragment, null, h('span', {className:'brand-icon'}, '↗'), '캠퍼스 찾음'), () => navigate('home'), 'brand', {disabled:busy}),
       h('nav', {'aria-label':'주 메뉴'}, button('분실물 찾기', () => navigate('home'), 'nav ' + (page === 'home' ? 'active' : ''), {disabled:busy}), button('내 정보', () => navigate('mine'), 'nav ' + (page === 'mine' ? 'active' : ''), {disabled:busy}), h('a', {href:'/ownership-demo', className:'nav', style:{textDecoration:'none'}}, '소유 확인 데모')),
-      h('span', {className:'demo-label connection-label'}, '우리 캠퍼스의 연결'))),
+      h('div', {className:'account-controls'}, account ? h(React.Fragment, null, h('span', null, account.display_name), account.role === 'admin' && button('관리자', () => navigate('admin'), 'nav'), button('로그아웃', () => window.CampusAuth.logout().catch(error => setMessage(error.message)), 'nav')) : h(React.Fragment, null, h('a', {className:'nav', href:'/login'}, '로그인'), h('a', {className:'nav', href:'/signup'}, '회원가입'))))),
     h('main', null,
       message && h('div', {className:'notice', role:'status'}, h('span', null, message), button('닫기', () => setMessage(''), 'text-button')),
       page === 'home' && h(React.Fragment, null,
@@ -415,15 +538,17 @@ function App() {
           h('p', {className:'muted'}, '캠퍼스에서 등록한 분실·습득 신고를 최신순으로 보여 드려요.'), loadingView, errorView,
           !loading && !error && (items.length ? cards(items) : h('div', {className:'empty'}, '아직 등록된 물품이 없거나 검색 결과가 없어요.', h('p', null, '다른 검색어나 장소를 선택하거나 새 신고를 등록해 보세요.'), button('필터 초기화', () => {setQuery(''); setBuilding('전체'); setKind('전체'); setStatus('');}, 'button secondary'))), moreView)),
       page === 'report' && h(ReportForm, {key:editing?.id || 'new', item:editing, kind:reportKind, setKind:setReportKind,
-        onBack:() => {if (editing) {setPage('mine'); setSelected(editing); setEditing(null);} else navigate('home');}, notify:setMessage, onBusy:setBusy,
-        onSaved:saved => {setPage('mine'); setRevision(x => x + 1); if (editing) setSelected(present(saved)); setEditing(null);
+        onBack:() => {if (editing) {setPage(editing.is_mine ? 'mine' : 'admin'); setSelected(editing); setEditing(null);} else navigate('home');}, notify:setMessage, onBusy:setBusy,
+        onSaved:saved => {setPage(editing && !editing.is_mine ? 'admin' : 'mine'); setRevision(x => x + 1); if (editing) setSelected(present(saved)); setEditing(null);
           setMessage(editing ? '수정 내용을 저장했습니다.' : '등록했습니다. 내 정보에서 등록한 물품을 확인할 수 있어요.'); window.scrollTo({top:0});}}),
       page === 'mine' && h('section', {className:'mine'}, h('div', {className:'eyebrow'}, 'MY CAMPUS'), h('h1', null, '내가 연결한 마음들'),
-        h('div', {className:'profile'}, h('span', {className:'avatar'}, '나'), h('div', null, h('h2', null, '내 등록 물품'), h('p', null, '이 브라우저에서 등록한 물품입니다. 브라우저 저장 정보를 지우면 내 등록을 구분할 수 없어요.'))),
+        h('div', {className:'profile'}, h('span', {className:'avatar'}, '나'), h('div', null, h('h2', null, account?.display_name + '님의 등록 물품'), h('p', null, '같은 계정으로 로그인하면 다른 기기에서도 내 신고를 관리할 수 있어요.'))),
+        h('p', {className:'field-hint'}, '이전 브라우저에서 등록한 신고가 있다면 직접 가져올 수 있습니다. 이름만 같은 신고는 가져오지 않습니다.'), button('이 브라우저의 이전 신고 가져오기', importLegacy, 'button secondary'),
         h('div', {className:'my-filter'}, h('span', {className:'muted'}, '처리 상태로 보기'), statusFilter()),
         loadingView, errorView, !loading && !error && ['발견','분실'].map(k => h('section', {key:k, className:'my-section'}, h('h2', null, k === '발견' ? '내가 발견한 물품' : '내가 찾는 물품'),
           items.some(item => item.kind === k) ? cards(items.filter(item => item.kind === k)) : h('div', {className:'empty'}, status ? '선택한 상태에 해당하는 물품이 없어요.' : '아직 등록한 물품이 없어요.', h('div', null,
             status ? button('전체 상태 보기', () => setStatus(''), 'button secondary') : button(k + ' 신고하기', () => report(k), 'button secondary'))))), moreView),
+      page === 'admin' && account?.role === 'admin' && h('section', {className:'mine'}, h('h1', null, '관리자'), h(AdminAccounts, {onBusy:setBusy,notify:setMessage}), h('h2', null, '신고 관리'), h('p', null, '신고 상세에서 본문 수정·처리 상태 변경·삭제를 할 수 있습니다.'), loadingView, errorView, cards(items), moreView),
       h('footer', null, h('strong', null, '캠퍼스 찾음'), h('span', null, '작은 발견이, 누군가에게는 큰 안심.'), h('a', {href:'/ownership-demo'}, '소유 확인 데모'), h('small', null, '우리 캠퍼스 분실물 연결 공간'))),
     h('div', {className:'mobile-nav'}, button('⌂ 홈', () => navigate('home'), 'nav ' + (page === 'home' ? 'active' : ''), {disabled:busy}), button('＋ 신고', () => report('발견'), 'nav', {disabled:busy}), button('○ 내 정보', () => navigate('mine'), 'nav ' + (page === 'mine' ? 'active' : ''), {disabled:busy})),
     selected && h(Detail, {key:selected.id, item:selected, onClose:() => setSelected(null), notify:setMessage, onBusy:setBusy, onEdit:editItem,
@@ -436,4 +561,11 @@ class AppErrorBoundary extends React.Component {
   static getDerivedStateFromError() {return {failed:true};}
   render() {return this.state.failed ? h('main', null, h('div', {className:'empty', role:'alert'}, '화면을 표시하지 못했습니다. 페이지를 새로고침해 주세요.', h('div', null, button('새로고침', () => window.location.reload())))) : this.props.children;}
 }
-ReactDOM.createRoot(document.getElementById('root')).render(h(AppErrorBoundary, null, h(App)));
+function mountApp() {
+  const auth = window.CampusAuth;
+  const view = auth ? new URLSearchParams(location.search).get('view') : null;
+  if (auth && ['mine','report','admin'].includes(view) && !auth.user) {auth.login(); return;}
+  ReactDOM.createRoot(document.getElementById('root')).render(h(AppErrorBoundary, null, h(App)));
+}
+if (window.CampusAuth) window.CampusAuth.ready.then(mountApp).catch(() => {document.getElementById('root').textContent = '로그인 정보를 확인하지 못했습니다. 새로고침해 주세요.';});
+else mountApp();

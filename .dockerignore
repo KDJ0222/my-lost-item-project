@@ -18,3 +18,12 @@ static/uploads
 tests
 docs
 node_modules
+output
+*.log
+.aws
+.codex
+.agents
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx

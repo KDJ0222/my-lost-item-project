@@ -4,18 +4,21 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import Item
+from models import Item, User, UploadedImage
 from schemas import ItemCreate, ItemRead, ItemRegistration, ItemStatusUpdate
 from services.gemini import analyze_image
 from services.images import read_image, save_image, validate_image_path
 from services.ownership import OwnerToken, item_response, require_owner, token_hash
+from services.auth import optional_user, require_user, require_admin
 from services.campus import require_campus_coordinates
 from services.ownership_check import configure_new
+from services.image_access import private_access_condition
+from services.location_privacy import public_building
 
 
 router = APIRouter(prefix="/api/items", tags=["items"])
@@ -30,16 +33,17 @@ def list_items(
     report_type: Literal["lost", "found"] | None = None,
     status: Literal["open", "resolved"] | None = None,
     mine: bool = False,
-    owner_token: OwnerToken = None,
+    user: User | None = Depends(optional_user),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=20, ge=1, le=100),
     db: Session = Depends(get_db),
 ):
     query = select(Item)
+    searchable_location = case((private_access_condition(user), Item.location), else_=Item.public_building)
     if mine:
-        if not owner_token:
-            raise HTTPException(401, "내 등록을 조회하려면 브라우저 식별 정보가 필요합니다.")
-        query = query.where(Item.owner_token_hash == token_hash(owner_token))
+        if not user:
+            raise HTTPException(401, "내 정보를 보려면 로그인해 주세요.")
+        query = query.where(Item.author_user_id == user.id)
 
     if keyword and keyword.strip():
         value = keyword.strip()
@@ -51,7 +55,7 @@ def list_items(
                 Item.color.contains(value, autoescape=True),
                 Item.material.contains(value, autoescape=True),
                 Item.description.contains(value, autoescape=True),
-                Item.location.contains(value, autoescape=True),
+                searchable_location.contains(value, autoescape=True),
                 # SQLite json_each decodes Unicode keywords before matching.
                 select(1).select_from(keywords).where(
                     keywords.c.value.contains(value, autoescape=True)
@@ -61,7 +65,7 @@ def list_items(
 
     if location and location.strip():
         query = query.where(
-            Item.location.contains(location.strip(), autoescape=True)
+            searchable_location.contains(location.strip(), autoescape=True)
         )
 
     for column, value in ((Item.category, category), (Item.color, color)):
@@ -78,7 +82,25 @@ def list_items(
         .limit(limit)
     )
 
-    return [item_response(item, owner_token) for item in db.scalars(query).all()]
+    return [item_response(item, user, db) for item in db.scalars(query).all()]
+
+
+@router.post("/import-legacy")
+def import_legacy(owner_token: OwnerToken = None, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    if not owner_token:
+        raise HTTPException(422, "이전 브라우저 토큰이 필요합니다.")
+    changed = db.execute(update(Item).where(
+        Item.author_user_id.is_(None), Item.owner_token_hash == token_hash(owner_token),
+    ).values(author_user_id=user.id, owner_token_hash=None))
+    db.commit()
+    return {"imported_count": changed.rowcount}
+
+
+@router.get("/admin/list", response_model=list[ItemRead])
+def admin_list(user: User = Depends(require_admin), offset: int = Query(0, ge=0),
+               limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
+    return [item_response(item, user, db) for item in db.scalars(
+        select(Item).order_by(Item.id.desc()).offset(offset).limit(limit)).all()]
 
 
 @router.post("/report", response_model=ItemRead, status_code=201)
@@ -95,11 +117,9 @@ def report_item(
     latitude: float | None = Form(None, ge=-90, le=90),
     longitude: float | None = Form(None, ge=-180, le=180),
     event_date: date | None = Form(None),
-    owner_token: OwnerToken = None,
+    user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
-    if request.app.state.production and not owner_token:
-        raise HTTPException(401, "등록하려면 브라우저 식별 정보가 필요합니다.")
     # Validate whitespace and coordinate pairs before sending a paid AI request.
     try:
         fields = ItemCreate(
@@ -124,7 +144,9 @@ def report_item(
             payload[name] = value.strip()
     image_path, saved_path = save_image(data, extension, request.app.state.upload_dir)
     payload["image_path"] = image_path
-    item = Item(**payload, owner_token_hash=token_hash(owner_token))
+    payload["author"] = user.display_name
+    item = Item(**payload, author_user_id=user.id)
+    db.add(UploadedImage(image_path=image_path, uploader_user_id=user.id))
     db.add(item)
     try:
         db.commit()
@@ -132,33 +154,33 @@ def report_item(
         db.rollback()
         saved_path.unlink(missing_ok=True)
         raise
-    return item_response(item, owner_token)
+    return item_response(item, user, db)
 
 
 @router.get("/{item_id}", response_model=ItemRead)
-def get_item(item_id: int, owner_token: OwnerToken = None, db: Session = Depends(get_db)):
+def get_item(item_id: int, user: User | None = Depends(optional_user), db: Session = Depends(get_db)):
     item = db.get(Item, item_id)
 
     if item is None:
         raise HTTPException(status_code=404, detail="물품을 찾을 수 없습니다.")
 
-    return item_response(item, owner_token)
+    return item_response(item, user, db)
 
 
 @router.post("", response_model=ItemRead, status_code=201)
-def create_item(data: ItemRegistration, request: Request, owner_token: OwnerToken = None, db: Session = Depends(get_db)):
-    if request.app.state.production and not owner_token:
-        raise HTTPException(401, "등록하려면 브라우저 식별 정보가 필요합니다.")
+def create_item(data: ItemRegistration, request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
     require_campus_coordinates(data.latitude, data.longitude, required=data.report_type != "lost")
-    validate_image_path(data.image_path, request.app.state.upload_dir)
-    item = Item(**data.model_dump(exclude={"verification"}), owner_token_hash=token_hash(owner_token))
-    configure_new(item, data.verification, owner_token)
+    validate_image_path(data.image_path, request.app.state.upload_dir, db, user)
+    fields = data.model_dump(exclude={"verification"})
+    fields["author"] = user.display_name
+    item = Item(**fields, author_user_id=user.id)
+    configure_new(item, data.verification, user)
 
     db.add(item)
     db.commit()
     db.refresh(item)
 
-    return item_response(item, owner_token)
+    return item_response(item, user, db)
 
 
 @router.put("/{item_id}", response_model=ItemRead)
@@ -166,7 +188,7 @@ def update_item(
     item_id: int,
     data: ItemCreate,
     request: Request,
-    owner_token: OwnerToken = None,
+    user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
     item = db.get(Item, item_id)
@@ -174,47 +196,47 @@ def update_item(
     if item is None:
         raise HTTPException(status_code=404, detail="물품을 찾을 수 없습니다.")
 
-    if item.owner_token_hash or request.app.state.production:
-        require_owner(item, owner_token)
+    require_owner(item, user, allow_admin=True)
     # Lost reports may omit/remove coordinates. Preserve coordinate-less legacy
     # found reports, but require a point when changing a lost report to found.
     require_campus_coordinates(data.latitude, data.longitude, required=data.report_type != "lost" and (
         item.report_type == "lost" or item.latitude is not None or item.longitude is not None
     ))
-    validate_image_path(data.image_path, request.app.state.upload_dir)
-    for name, value in data.model_dump().items():
+    validate_image_path(data.image_path, request.app.state.upload_dir, db, user, existing_image_path=item.image_path)
+    for name, value in data.model_dump(exclude={"author"}).items():
         setattr(item, name, value)
+    item.public_building = public_building(item.location, item.latitude, item.longitude)
 
     db.commit()
     db.refresh(item)
 
-    return item_response(item, owner_token)
+    return item_response(item, user, db)
 
 
 @router.patch("/{item_id}/status", response_model=ItemRead)
 def update_status(
     item_id: int,
     data: ItemStatusUpdate,
-    owner_token: OwnerToken = None,
+    user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
     item = db.get(Item, item_id)
     if item is None:
         raise HTTPException(404, "물품을 찾을 수 없습니다.")
-    require_owner(item, owner_token)
+    require_owner(item, user, allow_admin=True)
     # Change only status so a concurrent content edit is not overwritten.
     item.status = data.status
     db.commit()
     db.refresh(item)
-    return item_response(item, owner_token)
+    return item_response(item, user, db)
 
 
 @router.delete("/{item_id}", status_code=204)
-def delete_item(item_id: int, owner_token: OwnerToken = None, db: Session = Depends(get_db)):
+def delete_item(item_id: int, user: User = Depends(require_user), db: Session = Depends(get_db)):
     item = db.get(Item, item_id)
     if item is None:
         raise HTTPException(404, "물품을 찾을 수 없습니다.")
-    require_owner(item, owner_token)
+    require_owner(item, user, allow_admin=True)
     # Uploaded images can be shared by multiple reports; retain the original file.
     db.delete(item)
     db.commit()
