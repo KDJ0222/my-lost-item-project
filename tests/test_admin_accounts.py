@@ -108,10 +108,10 @@ def test_delete_preserves_reports_photos_verification_and_blocks_old_and_new_log
     c = anon_client; headers, ids = actors
     device = account_headers(c, 'student_a')
     upload = c.post('/api/images', headers=headers['student_a'], files={'file':('item.png',png,'image/png')}).json()['image_path']
-    item = c.post('/api/items', headers=headers['student_a'], json={**payload,'image_path':upload}).json()
     answers = {'color':'pink','brand':'apple','material':'silicone','scratch':'yes','sticker':'no','engraving':'no'}
+    item = c.post('/api/items', headers=headers['student_a'], json={**payload,'image_path':upload,
+        'verification':{'profile_id':'earbuds','answers':answers}}).json()
     with c.app.state.session_factory() as db:
-        db.add(ItemVerification(item_id=item['id'],profile_id='earbuds',reference=answers,revision=1))
         db.add(OwnershipAttempt(item_id=item['id'],user_id=ids['student_a'],claimant_hash='a'*64,address_hash='b'*64,
                                 revision=1,kind='mismatch',match=None,created_at=now()))
         db.commit()
@@ -191,7 +191,7 @@ def test_admin_reference_is_explicit_read_only_private_and_hidden_from_public(an
 
 def test_reference_without_answers_is_empty(anon_client, actors, payload):
     c = anon_client; headers, _ = actors
-    item = c.post('/api/items',headers=headers['student_a'],json=payload).json()
+    item = c.post('/api/items',headers=headers['student_a'],json={**payload,'keywords':[],'report_type':'lost'}).json()
     assert c.get(f"/api/admin/items/{item['id']}/ownership/reference",headers=headers['administrator']).json()['answers'] == {}
 
 

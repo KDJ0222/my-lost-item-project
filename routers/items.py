@@ -9,14 +9,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import Item, User, UploadedImage
+from models import Item, ItemVerification, User, UploadedImage
 from schemas import ItemCreate, ItemRead, ItemRegistration, ItemStatusUpdate
 from services.gemini import analyze_image
 from services.images import read_image, save_image, validate_image_path
 from services.ownership import OwnerToken, item_response, require_owner, token_hash
 from services.auth import optional_user, require_user, require_admin
 from services.campus import require_campus_coordinates
-from services.ownership_check import configure_new
+from services.ownership_check import REGISTERED_PROFILE, configure_new, require_registered_features, sync_registered_features
+from services.feature_values import equivalent_forms
 from services.image_access import private_access_condition
 from services.location_privacy import public_building
 
@@ -42,6 +43,9 @@ def list_items(
     private_access = private_access_condition(user)
     searchable_location = case((private_access, Item.location), else_=Item.public_building)
     searchable_description = case((private_access, Item.description), else_=None)
+    features_access = or_(private_access, ~Item.verification_profile.has(ItemVerification.profile_id == REGISTERED_PROFILE))
+    searchable_color = Item.color
+    searchable_material = case((features_access, Item.material), else_=None)
     if mine:
         if not user:
             raise HTTPException(401, "내 정보를 보려면 로그인해 주세요.")
@@ -54,12 +58,13 @@ def list_items(
             or_(
                 Item.title.contains(value, autoescape=True),
                 Item.category.contains(value, autoescape=True),
-                Item.color.contains(value, autoescape=True),
-                Item.material.contains(value, autoescape=True),
+                searchable_color.contains(value, autoescape=True),
+                or_(*(searchable_color.contains(alias, autoescape=True) for alias in equivalent_forms(value))),
+                searchable_material.contains(value, autoescape=True),
                 searchable_description.contains(value, autoescape=True),
                 searchable_location.contains(value, autoescape=True),
                 # SQLite json_each decodes Unicode keywords before matching.
-                select(1).select_from(keywords).where(
+                select(1).select_from(keywords).where(features_access,
                     keywords.c.value.contains(value, autoescape=True)
                 ).exists(),
             )
@@ -70,9 +75,10 @@ def list_items(
             searchable_location.contains(location.strip(), autoescape=True)
         )
 
-    for column, value in ((Item.category, category), (Item.color, color)):
-        if value and value.strip():
-            query = query.where(column == value.strip())
+    if category and category.strip():
+        query = query.where(Item.category == category.strip())
+    if color and color.strip():
+        query = query.where(func.lower(func.trim(searchable_color)).in_(equivalent_forms(color)))
     if report_type is not None:
         query = query.where(Item.report_type == report_type)
     if status is not None:
@@ -144,10 +150,11 @@ def report_item(
     for name, value in (("title", title), ("category", category), ("description", description)):
         if value is not None:
             payload[name] = value.strip()
-    image_path, saved_path = save_image(data, extension, request.app.state.upload_dir)
-    payload["image_path"] = image_path
     payload["author"] = user.display_name
     item = Item(**payload, author_user_id=user.id)
+    configure_new(item, None, user)
+    image_path, saved_path = save_image(data, extension, request.app.state.upload_dir)
+    item.image_path = image_path
     db.add(UploadedImage(image_path=image_path, uploader_user_id=user.id))
     db.add(item)
     try:
@@ -205,9 +212,12 @@ def update_item(
         item.report_type == "lost" or item.latitude is not None or item.longitude is not None
     ))
     validate_image_path(data.image_path, request.app.state.upload_dir, db, user, existing_image_path=item.image_path)
-    for name, value in data.model_dump(exclude={"author"}).items():
+    for name, value in data.model_dump(exclude={"author", "status"}).items():
         setattr(item, name, value)
     item.public_building = public_building(item.location, item.latitude, item.longitude)
+    if not item.verification_profile or item.verification_profile.profile_id == REGISTERED_PROFILE:
+        require_registered_features(item)
+    sync_registered_features(item)
 
     db.commit()
     db.refresh(item)

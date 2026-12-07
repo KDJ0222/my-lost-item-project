@@ -25,7 +25,8 @@ def test_register_get_update_and_missing_item(client, payload):
     assert client.get(f"/api/items/{saved['id']}").json() == saved
     updated = client.put(f"/api/items/{saved['id']}", json={**payload, "status": "resolved"})
     assert updated.status_code == 200
-    assert updated.json()["status"] == "resolved"
+    assert updated.json()["status"] == "open"
+    assert client.patch(f"/api/items/{saved['id']}/status", json={'status':'resolved'}).json()['status'] == 'resolved'
     assert client.get("/api/items/9999").status_code == 404
     assert client.put("/api/items/9999", json=payload).status_code == 404
 
