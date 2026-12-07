@@ -67,7 +67,8 @@ def test_protected_update_cannot_be_spoofed_with_author(client, payload, OWNER, 
     assert client.put(path, headers=OTHER, json=payload).status_code == 403
     updated = client.put(path, headers=OWNER, json={**payload, 'status':'resolved'})
     assert updated.status_code == 200
-    assert updated.json()['status'] == 'resolved'
+    assert updated.json()['status'] == 'open'
+    assert client.patch(path+'/status', headers=OWNER, json={'status':'resolved'}).json()['status'] == 'resolved'
 
 
 def test_legacy_items_are_visible_but_cannot_be_claimed_for_deletion(client, payload, OWNER, OTHER):

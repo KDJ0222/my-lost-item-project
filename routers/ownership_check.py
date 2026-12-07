@@ -11,10 +11,11 @@ from models import Item, ItemVerification, OwnershipAttempt, User
 from services.auth import require_admin, require_user
 from schemas import OwnershipSubmission, VerificationUpdate
 from services.ownership import item_response, owns_item, require_owner, token_hash
-from services.ownership_check import catalog, compare, profile_for, ready, utc, validate_answers
+from services.ownership_check import catalog, compare, questions_for, ready, utc, validate_answers
 
 router = APIRouter(tags=["ownership"])
 ATTEMPT_LIMIT = 5
+ADDRESS_ATTEMPT_LIMIT = 50
 WINDOW = timedelta(minutes=15)
 
 
@@ -33,7 +34,9 @@ def available(item):
 def settings_response(item):
     profile = item.verification_profile
     return {"item_id": item.id, "revision": profile.revision if profile else 0,
-            "profile_id": profile.profile_id if profile else "", "answers": profile.reference if profile else {}}
+            "profile_id": profile.profile_id if profile else "",
+            "answers": {key: value for key, value in profile.reference.items() if not key.startswith('_')} if profile else {},
+            "profile": questions_for(profile) if profile else None}
 
 
 def attempt_response(attempt):
@@ -96,7 +99,7 @@ def challenge(item_id: int, response: Response, user: User = Depends(require_use
     item = item_or_404(db, item_id)
     available(item)
     config = item.verification_profile
-    profile = profile_for(config.profile_id)
+    profile = questions_for(config)
     if profile is None:
         raise HTTPException(409, "등록된 확인용 특징을 다시 설정해야 합니다.")
     response.headers["Cache-Control"] = "no-store"
@@ -130,8 +133,13 @@ def check(item_id: int, data: OwnershipSubmission, request: Request, response: R
         OwnershipAttempt.item_id == item_id, OwnershipAttempt.created_at >= now - WINDOW,
         or_(OwnershipAttempt.user_id == user.id, OwnershipAttempt.address_hash == address),
     ).order_by(OwnershipAttempt.created_at)).all())
-    if len(recent) >= ATTEMPT_LIMIT:
-        retry = max(1, math.ceil((utc(recent[0].created_at) + WINDOW - now).total_seconds()))
+    account_recent = [attempt for attempt in recent if attempt.user_id == user.id]
+    address_recent = [attempt for attempt in recent if attempt.address_hash == address]
+    blocked_until = [utc(attempts[-limit].created_at) + WINDOW
+                     for attempts, limit in ((account_recent, ATTEMPT_LIMIT), (address_recent, ADDRESS_ATTEMPT_LIMIT))
+                     if len(attempts) >= limit]
+    if blocked_until:
+        retry = max(1, math.ceil((max(blocked_until) - now).total_seconds()))
         raise HTTPException(429, "검증 시도 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요.", headers={"Retry-After": str(retry)})
     attempt = OwnershipAttempt(item_id=item_id, user_id=user.id, claimant_hash=claimant, address_hash=address,
                                revision=config.revision, **verdict)

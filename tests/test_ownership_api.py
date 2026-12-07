@@ -80,20 +80,20 @@ def test_incomplete_or_forged_answers_are_not_recorded(client, payload, answers,
 
 def test_legacy_setup_revision_and_stale_checks(client, payload, OWNER, CLAIMANT, OTHER):
     item_id = client.post('/api/items', headers=OWNER, json=payload).json()['id']
-    assert client.get(f'/api/items/{item_id}').json()['ownership_check_available'] is False
-    assert client.get(f'/api/items/{item_id}/ownership/challenge').status_code == 409
+    assert client.get(f'/api/items/{item_id}').json()['ownership_check_available'] is True
+    assert client.get(f'/api/items/{item_id}/ownership/challenge').status_code == 200
     path = f'/api/items/{item_id}/ownership/settings'
-    body = {'profile_id':'earbuds','answers':ANSWERS,'expected_revision':0}
-    assert client.put(path, headers=OWNER, json=body).json()['revision'] == 1
-    assert client.put(path, headers=OWNER, json=body).status_code == 409
-    body['expected_revision'] = 1
-    body['answers'] = {**ANSWERS, 'color':'red'}
+    body = {'profile_id':'earbuds','answers':ANSWERS,'expected_revision':1}
     assert client.put(path, headers=OWNER, json=body).json()['revision'] == 2
+    assert client.put(path, headers=OWNER, json=body).status_code == 409
+    body['expected_revision'] = 2
+    body['answers'] = {**ANSWERS, 'color':'red'}
+    assert client.put(path, headers=OWNER, json=body).json()['revision'] == 3
     assert submit(client, item_id).status_code == 409
-    assert submit(client, item_id, body['answers'], revision=2).json()['kind'] == 'secondary'
+    assert submit(client, item_id, body['answers'], revision=3).json()['kind'] == 'secondary'
     # Ordinary content edits preserve the separately stored secret reference.
     assert client.put(f'/api/items/{item_id}', headers=OWNER, json={**payload,'title':'수정'}).status_code == 200
-    assert client.get(path, headers=OWNER).json()['revision'] == 2
+    assert client.get(path, headers=OWNER).json()['revision'] == 3
 
 
 def test_auth_missing_items_resolved_and_lost_are_not_claimable(client, payload, OWNER, CLAIMANT, OTHER):
@@ -123,8 +123,9 @@ def test_quota_is_persisted_shared_across_rotated_tokens_and_expires(client, pay
     item_id = create(client, payload, OWNER)
     for _ in range(5):
         assert submit(client, item_id).status_code == 201
-    response = submit(client, item_id, headers=OTHER)
+    response = submit(client, item_id)
     assert response.status_code == 429 and int(response.headers['retry-after']) > 0
+    assert submit(client, item_id, headers=OTHER).status_code == 201
     with client.app.state.session_factory() as db:
         for attempt in db.scalars(select(OwnershipAttempt)).all():
             attempt.created_at = datetime.now(timezone.utc) - timedelta(minutes=16)

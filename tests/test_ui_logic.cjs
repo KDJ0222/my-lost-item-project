@@ -23,12 +23,13 @@ const original = {
   status:'resolved', latitude:0, longitude:126.9,
 };
 
-test('editing a title preserves photo, coordinates, date and resolved status', () => {
+test('editing preserves content and leaves status to the dedicated update', () => {
   const fields = context.initialReportFields(original);
   fields.title = '수정한 지갑';
   const result = plain(context.reportPayload(fields, original.image_path, '발견', original));
   const expected = {...original, title:'수정한 지갑'};
   delete expected.id; delete expected.created_at;
+  delete expected.status;
   assert.deepEqual(result, expected);
 });
 

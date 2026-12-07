@@ -13,7 +13,7 @@ def test_resolve_and_reopen_change_only_status(client, payload, png, OWNER, OTHE
     for status in ('resolved', 'open'):
         response = client.patch(path, headers=OWNER, json={'status':status})
         assert response.status_code == 200, response.text
-        assert response.json() == {**saved, 'status':status}
+        assert response.json() == {**saved, 'status':status, 'ownership_check_available':status == 'open'}
         assert client.get(f"/api/items/{saved['id']}", headers=OWNER).json() == response.json()
         assert client.get(image_path).content == png
 
@@ -24,7 +24,7 @@ def test_status_update_retains_latest_content_edit(client, payload, OWNER, OTHER
     updated = client.put(path, headers=OWNER, json={**payload, 'title':'변경된 제목', 'contact':'new@example.com'}).json()
     resolved = client.patch(path + '/status', headers=OWNER, json={'status':'resolved'})
     assert resolved.status_code == 200
-    assert resolved.json() == {**updated, 'status':'resolved'}
+    assert resolved.json() == {**updated, 'status':'resolved', 'ownership_check_available':False}
 
 
 def test_status_update_requires_owner(client, payload, OWNER, OTHER):

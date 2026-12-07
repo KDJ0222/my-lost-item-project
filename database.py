@@ -79,6 +79,19 @@ def initialize_database(db_engine: Engine = engine):
             ))
 
 
+    # Backfill existing reports without replacing their manually configured checks.
+    from sqlalchemy import or_, select
+    from models import Item, ItemVerification
+    from services.ownership_check import REGISTERED_PROFILE, sync_registered_features
+    with sessionmaker(bind=db_engine, expire_on_commit=False)() as db:
+        for item in db.scalars(select(Item).where(or_(
+            (Item.report_type == 'found') & ~Item.verification_profile.has(),
+            Item.verification_profile.has(ItemVerification.profile_id == REGISTERED_PROFILE),
+        ))):
+            sync_registered_features(item)
+        db.commit()
+
+
 def get_db(request: Request):
     with request.app.state.session_factory() as db:
         yield db
