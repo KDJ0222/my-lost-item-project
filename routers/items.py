@@ -39,7 +39,9 @@ def list_items(
     db: Session = Depends(get_db),
 ):
     query = select(Item)
-    searchable_location = case((private_access_condition(user), Item.location), else_=Item.public_building)
+    private_access = private_access_condition(user)
+    searchable_location = case((private_access, Item.location), else_=Item.public_building)
+    searchable_description = case((private_access, Item.description), else_=None)
     if mine:
         if not user:
             raise HTTPException(401, "내 정보를 보려면 로그인해 주세요.")
@@ -54,7 +56,7 @@ def list_items(
                 Item.category.contains(value, autoescape=True),
                 Item.color.contains(value, autoescape=True),
                 Item.material.contains(value, autoescape=True),
-                Item.description.contains(value, autoescape=True),
+                searchable_description.contains(value, autoescape=True),
                 searchable_location.contains(value, autoescape=True),
                 # SQLite json_each decodes Unicode keywords before matching.
                 select(1).select_from(keywords).where(

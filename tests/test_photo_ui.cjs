@@ -42,3 +42,20 @@ test('locked location keeps the building visible without forwarding exact coordi
   assert.ok(card.some(node=>node.children.includes('상세 위치는 1차 검증 후 공개')));
   for(const tree of [detail,card])assert.ok(!tree.some(node=>node.children.some(value=>typeof value==='string'&&value.includes('742'))));
 });
+
+test('locked descriptions show the verification notice without rendering private text',()=>{
+  const item=context.present({...base,description:'학생회관 3층 비밀 키오스크 5827',description_locked:true});
+  assert.equal(item.description,null);
+  const detail=nodes(context.Detail({item}));
+  assert.ok(detail.some(node=>node.children.includes('설명은 1차 검증 후 공개')));
+  assert.ok(!JSON.stringify(detail).includes('5827'));
+  const lost=nodes(context.Detail({item:{...item,report_type:'lost'}}));
+  assert.ok(lost.some(node=>node.children.includes('설명은 1차 검증 후 공개')));
+});
+
+test('authorized descriptions and missing descriptions are shown normally',()=>{
+  const item=context.present({...base,description:'검증 후 볼 수 있는 설명',description_locked:false});
+  assert.ok(nodes(context.Detail({item})).some(node=>node.children.includes(item.description)));
+  const absent=nodes(context.Detail({item:context.present({...base,description:null,description_locked:false})}));
+  assert.ok(!absent.some(node=>node.children.includes('설명은 1차 검증 후 공개')));
+});

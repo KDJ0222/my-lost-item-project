@@ -14,10 +14,11 @@
       api('/api/items/'+itemId).then(value=>{if(active)setPhoto(value);}).catch(error=>{if(active)setError(error.message);});
       return()=>{active=false;};
     },[attemptId]);
-    return h('section',{className:'verified-photo','aria-label':'1차 검증 후 공개된 사진과 상세 위치'},h('h3',null,'등록된 물품 사진과 상세 위치'),
-      error?h('p',{role:'alert'},error):!photo?h('p',{role:'status'},'사진과 위치를 확인하는 중입니다…'):
+    return h('section',{className:'verified-photo','aria-label':'1차 검증 후 공개된 사진·상세 위치·설명'},h('h3',null,'등록된 물품 사진·상세 위치·설명'),
+      error?h('p',{role:'alert'},error):!photo?h('p',{role:'status'},'사진·위치·설명을 확인하는 중입니다…'):
       h(React.Fragment,null,h('p',null,'건물: '+photo.building),
         h('p',null,photo.location_locked?'상세 위치는 1차 검증 후 공개':'상세 위치: '+photo.location),
+        h('p',null,photo.description_locked?'설명은 1차 검증 후 공개':'설명: '+(photo.description||'미입력')),
         photo.latitude != null && photo.longitude != null && h('p',{className:'subtext'},'지도 좌표: '+photo.latitude.toFixed(6)+', '+photo.longitude.toFixed(6)),
         photo.image_path?h('img',{src:photo.image_path,alt:photo.title+' 등록 사진'}):
         h('p',null,photo.image_locked?'검증 정보가 변경되어 사진을 볼 수 없습니다. 최신 질문으로 다시 확인해 주세요.':'등록된 사진이 없습니다.')));

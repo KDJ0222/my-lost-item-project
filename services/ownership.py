@@ -37,6 +37,8 @@ def item_response(item: Item, user: User | None, db) -> ItemRead:
                                     "image_path":item.image_path if visible else None,
                                     "has_image":bool(item.image_path),
                                     "image_locked":bool(item.image_path and not visible),
+                                    "description":item.description if private else None,
+                                    "description_locked":bool(item.description and not private),
                                     "building":building,
                                     "location":item.location if private else building,
                                     "latitude":item.latitude if private else None,

@@ -1,4 +1,4 @@
-"""Photos and precise locations share server-side ownership/check permissions."""
+"""Photos, descriptions and precise locations share ownership/check permissions."""
 from sqlalchemy import func, or_, select, false, true
 
 from models import Item, ItemVerification, OwnershipAttempt

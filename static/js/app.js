@@ -45,6 +45,7 @@ async function api(path, options = {}) {
 function present(item) {
   const matchedBuilding = buildings.slice(1).find(b => item.location === b || item.location.startsWith(b + ' '));
   return {...item, building:item.building || matchedBuilding || '기타',
+    description:item.description_locked ? null : item.description,
     place:item.location_locked ? '' : matchedBuilding ? item.location.slice(matchedBuilding.length).trim() : item.location,
     kind:item.report_type === 'lost' ? '분실' : '발견',
     image:item.image_path, icon:'📦',
@@ -256,7 +257,7 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
           onChange:point => {setFields(prev => applyMapPoint(prev, point)); setError('');}}),
         h('div', {className:'form-row'}, field('색상', 'color', 'text', {maxLength:50, placeholder:'예: 검정'}), field('재질', 'material', 'text', {maxLength:100, placeholder:'예: 가죽'})),
         field('키워드', 'keywords', 'text', {maxLength:1000, placeholder:'색상, 재질, 특징 (쉼표로 구분)'}),
-        h('label', {className:'field'}, '기타 설명 (공개)', h('textarea', {name:'description', value:fields.description, onChange:e => setFields(prev => ({...prev, description:e.target.value})), rows:4, maxLength:3000, placeholder:'공개 가능한 물품 특징을 적어 주세요. 상세 위치는 위의 전용 입력란에 적어 주세요.'})),
+        h('label', {className:'field'}, kind === '분실' ? '기타 설명 (작성자·관리자 전용)' : '기타 설명 (1차 검증 후 공개)', h('textarea', {name:'description', value:fields.description, onChange:e => setFields(prev => ({...prev, description:e.target.value})), rows:4, maxLength:3000, placeholder:kind === '분실' ? '이 설명은 작성자와 관리자만 볼 수 있어요.' : '작성자·관리자와 이 물품의 1차 검증 통과자만 볼 수 있는 설명을 적어 주세요.'})),
         h('div', {className:'form-row'}, field('작성자 *', 'author', 'text', {required:true, maxLength:50, readOnly:true}), field('연락처' + (item ? '' : ' *'), 'contact', 'text', {required:!item, maxLength:200, placeholder:'연락 가능한 이메일 등'})),
         h('p', {className:'muted'}, '연락처는 물품 상세 화면에 표시됩니다. 공개 가능한 연락용 이메일 등을 입력해 주세요.'),
         !item && kind === '발견' && window.OwnershipUI && h(window.OwnershipUI.Editor, {value:verification, onChange:setVerification, disabled:Boolean(busy)}),
@@ -349,7 +350,7 @@ function Detail({item, onClose, onDeleted, onEdit, onUpdated, onBusy, notify}) {
           ['건물', item.building || item.location],
           ['상세 위치', item.location_locked ? '상세 위치는 1차 검증 후 공개' : item.place || '미입력'],
           [item.dateLabel, item.date], ['종류', item.category],
-          ['특징', item.keywords.join(', ') || '미입력'], ['설명', item.description || '미입력'],
+          ['특징', item.keywords.join(', ') || '미입력'], ['설명', item.description_locked ? '설명은 1차 검증 후 공개' : item.description || '미입력'],
           ['작성자', item.author], ['연락처', item.contact || '등록된 연락처가 없습니다.'],
         ].map(([term, value]) => h('div', {key:term}, h('dt', null, term), h('dd', null, value)))),
         item.location_locked ? h('div', {className:'info-box',role:'status'}, '상세 위치는 1차 검증 후 공개') :
