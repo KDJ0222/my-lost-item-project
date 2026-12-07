@@ -6,7 +6,10 @@ from fastapi import Request, Response
 
 
 def install_access_gate(app, username: str, password: str, *, public_health: bool = False):
-    """Temporary team access while account-based login is not yet implemented."""
+    """Optional extra gate for explicitly private disposable previews only.
+
+    The main application never installs this gate; it uses individual accounts.
+    """
     @app.middleware("http")
     async def require_password(request: Request, call_next):
         if public_health and request.method == "GET" and request.url.path == "/api/health":

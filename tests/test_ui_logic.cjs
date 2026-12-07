@@ -112,3 +112,99 @@ test('form blocks outside or missing coordinates and permits unmapped legacy edi
   assert.equal(context.mapValidationError(fields,{latitude:null,longitude:null}),'');
   assert.match(context.mapValidationError(fields,original), /지도에서 선택/);
 });
+
+test('lost report accepts expected location after removing a GPS point', () => {
+  let fields = context.initialReportFields();
+  fields = context.applyMapPoint(fields,{latitude:37.4962342,longitude:126.9585774});
+  fields = context.applyMapPoint(fields,null);
+  fields = context.applyReportBuilding(fields,'형남공학관');
+  fields.place = '3층 복도';
+  assert.equal(context.mapValidationError(fields,null,'분실'),'');
+  const payload = context.reportPayload(fields,null,'분실');
+  assert.equal(payload.location,'형남공학관 3층 복도');
+  assert.equal(payload.latitude,null);
+  assert.equal(payload.longitude,null);
+  assert.match(context.mapValidationError(fields,null,'발견'),/지도에서 선택/);
+});
+
+test('changing expected building clears the old point and preserves details', () => {
+  const fields = {...context.initialReportFields(), place:'3층 복도'};
+  const located = context.applyMapPoint(fields,{latitude:37.4962342,longitude:126.9585774});
+  const changed = context.applyReportBuilding(located,'형남공학관');
+  assert.equal(changed.latitude,null);
+  assert.equal(changed.longitude,null);
+  assert.equal(changed.place,'3층 복도');
+  assert.equal(changed.building,'형남공학관');
+  assert.equal(context.applyReportBuilding(located,located.building),located);
+  assert.equal(context.mapValidationError(changed,null,'분실'),'');
+});
+
+test('lost edits allow coordinate removal, but switching to found requires a campus point', () => {
+  const lost = {...original, report_type:'lost'};
+  const fields = {...context.initialReportFields(lost), latitude:null, longitude:null};
+  assert.equal(context.mapValidationError(fields,lost,'분실'),'');
+  assert.match(context.mapValidationError(fields,lost,'발견'),/지도에서 선택/);
+  assert.match(context.mapValidationError({...fields,latitude:37.5,longitude:126.95},lost,'분실'),/캠퍼스 외부/);
+  assert.equal(context.mapCoordinatesRequired('분실',lost),false);
+  assert.equal(context.mapCoordinatesRequired('발견',{...lost,latitude:null,longitude:null}),true);
+});
+
+for (const removePoint of [false,true]) {
+  test(`lost form submits a manually chosen place after GPS (remove point: ${removePoint})`, async () => {
+    const slots = [], requests = [], saved = [];
+    let index = 0;
+    const mapType = function Map() {};
+    const formContext = vm.createContext({
+      React:{
+        createElement:(type,props,...children) => ({type,props:props || {},children}),
+        useState(initial) {
+          const slot = index++;
+          if (!(slot in slots)) slots[slot] = typeof initial === 'function' ? initial() : initial;
+          return [slots[slot],next => {slots[slot] = typeof next === 'function' ? next(slots[slot]) : next;}];
+        },
+        useEffect(){}, useRef:() => ({current:null}), Component:class {},
+      },
+      ReactDOM:{createRoot:() => ({render(){}})}, Headers,
+      localStorage:{getItem:() => 'a'.repeat(64)}, document:{getElementById:() => ({})},
+      window:{CampusMap:mapType},
+      fetch:async (path,options) => {
+        if (path === '/api/campus') return {ok:true,json:async () => JSON.parse(readFileSync(join(__dirname,'../resources/soongsil-campus.geojson'),'utf8'))};
+        requests.push({path,options});
+        return {ok:true,status:201,json:async () => ({id:12,...JSON.parse(options.body)})};
+      },
+    });
+    vm.runInContext(readFileSync(join(__dirname,'../static/js/campus-locations.js'),'utf8'),formContext);
+    await formContext.window.CampusLocations.load();
+    vm.runInContext(readFileSync(join(__dirname,'../static/js/app.js'),'utf8'),formContext);
+    function render() {
+      index = 0;
+      const tree = formContext.ReportForm({kind:'분실',setKind(){},onBack(){},onSaved:item => saved.push(item),notify(){},onBusy(){}});
+      function nodes(node) {
+        return !node || typeof node !== 'object' ? [] : [node,...(node.children || []).flat(Infinity).flatMap(nodes)];
+      }
+      return nodes(tree);
+    }
+    let nodes = render();
+    nodes.find(node => node.type === mapType).props.onChange({latitude:37.4962342,longitude:126.9585774});
+    nodes = render();
+    assert.equal(nodes.find(node => node.type === 'select').props.disabled,false);
+    assert.equal(nodes.find(node => node.type === mapType).props.required,false);
+    if (removePoint) {
+      nodes.find(node => node.type === mapType).props.onChange(null);
+      nodes = render();
+    }
+    nodes.find(node => node.type === 'select').props.onChange({target:{value:'형남공학관'}});
+    for (const [name,value] of Object.entries({title:'우산',category:'우산',place:'3층 복도',contact:'qa@example.com'})) {
+      render().find(node => node.type === 'input' && node.props.name === name).props.onChange({target:{value}});
+    }
+    await render().find(node => node.type === 'form').props.onSubmit({preventDefault(){}});
+    assert.equal(requests.length,1);
+    assert.equal(requests[0].path,'/api/items');
+    const payload = JSON.parse(requests[0].options.body);
+    assert.equal(payload.location,'형남공학관 3층 복도');
+    assert.equal(payload.report_type,'lost');
+    assert.equal(payload.latitude,null);
+    assert.equal(payload.longitude,null);
+    assert.equal(saved.length,1);
+  });
+}

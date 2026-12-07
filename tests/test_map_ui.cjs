@@ -127,6 +127,17 @@ test('GPS errors keep the previous point and late callbacks after unmount are ig
   assert.equal(ui.selections.length, 0);
 });
 
+test('changing the expected place ignores an outstanding GPS response', () => {
+  const ui = mountMap({props:{locationKey:'학생회관'}});
+  ui.click('현재 위치 가져오기');
+  ui.setProps({locationKey:'형남공학관', value:null});
+  ui.gps[0].success(position); ui.render();
+  assert.equal(ui.selections.length,0);
+  ui.click('현재 위치 가져오기');
+  assert.equal(ui.gps.length,2);
+  ui.unmount();
+});
+
 test('detail maps are read-only and missing Leaflet is handled without accepting late GPS callbacks', () => {
   const detail = mountMap({props:{readOnly:true, value:{latitude:0, longitude:0}}});
   assert.equal(detail.markers[0].dragging.enabled, false);

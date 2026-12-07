@@ -7,9 +7,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import Item, ItemVerification, OwnershipAttempt
+from models import Item, ItemVerification, OwnershipAttempt, User
+from services.auth import require_admin, require_user
 from schemas import OwnershipSubmission, VerificationUpdate
-from services.ownership import OwnerToken, owns_item, require_owner, token_hash
+from services.ownership import item_response, owns_item, require_owner, token_hash
 from services.ownership_check import catalog, compare, profile_for, ready, utc, validate_answers
 
 router = APIRouter(tags=["ownership"])
@@ -47,17 +48,24 @@ def question_catalog():
 
 
 @router.get("/api/items/{item_id}/ownership/settings")
-def get_settings(item_id: int, response: Response, owner_token: OwnerToken = None, db: Session = Depends(get_db)):
+def get_settings(item_id: int, response: Response, user: User = Depends(require_user), db: Session = Depends(get_db)):
     item = item_or_404(db, item_id)
-    require_owner(item, owner_token)
+    require_owner(item, user)
+    response.headers["Cache-Control"] = "no-store"
+    return settings_response(item)
+
+
+@router.get("/api/admin/items/{item_id}/ownership/reference")
+def admin_reference(item_id: int, response: Response, user: User = Depends(require_admin), db: Session = Depends(get_db)):
+    item = item_or_404(db, item_id)
     response.headers["Cache-Control"] = "no-store"
     return settings_response(item)
 
 
 @router.put("/api/items/{item_id}/ownership/settings")
-def save_settings(item_id: int, data: VerificationUpdate, response: Response, owner_token: OwnerToken = None, db: Session = Depends(get_db)):
+def save_settings(item_id: int, data: VerificationUpdate, response: Response, user: User = Depends(require_user), db: Session = Depends(get_db)):
     item = item_or_404(db, item_id)
-    require_owner(item, owner_token)
+    require_owner(item, user)
     if item.report_type != "found":
         raise HTTPException(422, "습득 신고에만 확인용 특징을 설정할 수 있습니다.")
     validate_answers(data.profile_id, data.answers)
@@ -84,7 +92,7 @@ def save_settings(item_id: int, data: VerificationUpdate, response: Response, ow
 
 
 @router.get("/api/items/{item_id}/ownership/challenge")
-def challenge(item_id: int, response: Response, db: Session = Depends(get_db)):
+def challenge(item_id: int, response: Response, user: User = Depends(require_user), db: Session = Depends(get_db)):
     item = item_or_404(db, item_id)
     available(item)
     config = item.verification_profile
@@ -92,18 +100,18 @@ def challenge(item_id: int, response: Response, db: Session = Depends(get_db)):
     if profile is None:
         raise HTTPException(409, "등록된 확인용 특징을 다시 설정해야 합니다.")
     response.headers["Cache-Control"] = "no-store"
-    return {"item_id": item.id, "title": item.title, "location": item.location,
+    visible = item_response(item, user, db)
+    return {"item_id": item.id, "title": item.title, "location": visible.location,
+            "building": visible.building, "location_locked": visible.location_locked,
             "profile_id": config.profile_id, "revision": config.revision, "fields": profile["fields"],
             "max_attempts": ATTEMPT_LIMIT, "window_minutes": 15}
 
 
 @router.post("/api/items/{item_id}/ownership/check", status_code=201)
 def check(item_id: int, data: OwnershipSubmission, request: Request, response: Response,
-          owner_token: OwnerToken = None, db: Session = Depends(get_db)):
-    if not owner_token:
-        raise HTTPException(401, "검증하려면 브라우저 식별 정보가 필요합니다.")
+          user: User = Depends(require_user), db: Session = Depends(get_db)):
     item = item_or_404(db, item_id)
-    if owns_item(item, owner_token):
+    if owns_item(item, user):
         raise HTTPException(403, "자신이 등록한 물품은 소유 확인을 신청할 수 없습니다.")
     # Acquire a write lock before reading the quota. SQLite serializes concurrent
     # checks, including checks coming from different workers and browser tokens.
@@ -116,16 +124,16 @@ def check(item_id: int, data: OwnershipSubmission, request: Request, response: R
         raise HTTPException(409, "확인용 특징이 변경되었습니다. 질문을 다시 불러온 뒤 선택해 주세요.")
     verdict = compare(config.profile_id, config.reference, data.answers)
     now = datetime.now(timezone.utc)
-    claimant = token_hash(owner_token)
+    claimant = token_hash("account:" + str(user.id))
     address = token_hash(request.client.host if request.client else "unknown")
     recent = list(db.scalars(select(OwnershipAttempt).where(
         OwnershipAttempt.item_id == item_id, OwnershipAttempt.created_at >= now - WINDOW,
-        or_(OwnershipAttempt.claimant_hash == claimant, OwnershipAttempt.address_hash == address),
+        or_(OwnershipAttempt.user_id == user.id, OwnershipAttempt.address_hash == address),
     ).order_by(OwnershipAttempt.created_at)).all())
     if len(recent) >= ATTEMPT_LIMIT:
         retry = max(1, math.ceil((utc(recent[0].created_at) + WINDOW - now).total_seconds()))
         raise HTTPException(429, "검증 시도 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요.", headers={"Retry-After": str(retry)})
-    attempt = OwnershipAttempt(item_id=item_id, claimant_hash=claimant, address_hash=address,
+    attempt = OwnershipAttempt(item_id=item_id, user_id=user.id, claimant_hash=claimant, address_hash=address,
                                revision=config.revision, **verdict)
     db.add(attempt)
     db.commit()
@@ -135,12 +143,10 @@ def check(item_id: int, data: OwnershipSubmission, request: Request, response: R
 
 
 @router.get("/api/items/{item_id}/ownership/latest")
-def latest(item_id: int, response: Response, owner_token: OwnerToken = None, db: Session = Depends(get_db)):
-    if not owner_token:
-        raise HTTPException(401, "브라우저 식별 정보가 필요합니다.")
+def latest(item_id: int, response: Response, user: User = Depends(require_user), db: Session = Depends(get_db)):
     item_or_404(db, item_id)
     attempt = db.scalar(select(OwnershipAttempt).where(
-        OwnershipAttempt.item_id == item_id, OwnershipAttempt.claimant_hash == token_hash(owner_token),
+        OwnershipAttempt.item_id == item_id, OwnershipAttempt.user_id == user.id,
     ).order_by(OwnershipAttempt.id.desc()).limit(1))
     response.headers["Cache-Control"] = "no-store"
     return attempt_response(attempt) if attempt else None

@@ -1,9 +1,10 @@
-"""Password-protected team preview, isolated from the real database.
+"""Disposable account preview, isolated from the real database.
 
 Run python -m scripts.share_preview, then forward 127.0.0.1:8002 using a tunnel.
-The credentials and temporary data last only for this server process.
+Use --private only for an additional shared gate. Data lasts for this process.
 """
 
+import argparse
 from datetime import date
 from dataclasses import replace
 from pathlib import Path
@@ -52,15 +53,20 @@ def seed_demo(engine):
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Disposable local account preview")
+    parser.add_argument("--private", action="store_true", help="Explicitly add a shared Basic gate to the entire isolated preview")
+    args = parser.parse_args()
     password = secrets.token_urlsafe(12)
     with TemporaryDirectory(prefix="campus-team-preview-") as directory:
         root = Path(directory)
         engine = create_engine(f"sqlite:///{(root / 'preview.db').as_posix()}", connect_args={"check_same_thread":False})
         initialize_database(engine)
         seed_demo(engine)
-        app = protected_preview(db_engine=engine, static_dir=root / "static", password=password)
-        print("TEAM_PREVIEW_USERNAME=campus", flush=True)
-        print(f"TEAM_PREVIEW_PASSWORD={password}", flush=True)
+        app = (protected_preview(db_engine=engine, static_dir=root / "static", password=password) if args.private
+               else create_app(db_engine=engine, static_dir=root / "static"))
+        if args.private:
+            print("TEAM_PREVIEW_USERNAME=campus", flush=True)
+            print(f"TEAM_PREVIEW_PASSWORD={password}", flush=True)
         print("TEAM_PREVIEW_ORIGIN=http://127.0.0.1:8002", flush=True)
         uvicorn.run(app, host="127.0.0.1", port=8002)
 

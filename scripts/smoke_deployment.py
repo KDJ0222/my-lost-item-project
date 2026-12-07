@@ -1,11 +1,12 @@
 """Check an isolated production deployment and verify persistence across restart.
 
-Set APP_ACCESS_USERNAME / APP_ACCESS_PASSWORD in the environment.
+Set SMOKE_USERNAME / SMOKE_PASSWORD in the server environment.
 First run --save-state, restart the server/container, then run --verify-state.
 """
 
 import argparse
-import base64
+from http.cookiejar import CookieJar
+from urllib.request import build_opener, HTTPCookieProcessor
 import json
 import os
 from pathlib import Path
@@ -36,28 +37,33 @@ def main():
         parser.error("Use a service URL without credentials.")
     if parsed.scheme != "https" and parsed.hostname not in ("127.0.0.1", "localhost", "::1"):
         parser.error("Remote checks require HTTPS.")
-    password = os.getenv("APP_ACCESS_PASSWORD", "")
+    password = os.getenv("SMOKE_PASSWORD", "")
     if not password:
-        parser.error("APP_ACCESS_PASSWORD must be set in the environment.")
-    user = os.getenv("APP_ACCESS_USERNAME", "campus")
+        parser.error("SMOKE_PASSWORD must be set in the environment.")
+    user = os.getenv("SMOKE_USERNAME", "runtime_check")
     origin = args.url.rstrip("/")
-    value = base64.b64encode((user + ":" + password).encode()).decode()
+    opener = build_opener(HTTPCookieProcessor(CookieJar()))
+    csrf_token = None
 
-    def request(path, *, method="GET", data=None, content_type=None, owner=None):
-        headers = {"Authorization":"Basic " + value}
+    def request(path, *, method="GET", data=None, content_type=None):
+        headers = {}
+        if method != "GET":
+            headers["X-CSRF-Token"] = csrf_token
         if content_type:
             headers["Content-Type"] = content_type
-        if owner:
-            headers["X-Owner-Token"] = owner
-        with urlopen(Request(origin + path, data=data, method=method, headers=headers), timeout=15) as response:
+        with opener.open(Request(origin + path, data=data, method=method, headers=headers), timeout=15) as response:
             return response.read()
 
     assert json.loads(urlopen(origin + "/api/health", timeout=15).read()) == {"status":"ok"}
-    try:
-        urlopen(origin + "/", timeout=15)
-        raise AssertionError("Unauthenticated access was allowed.")
-    except HTTPError as error:
-        assert error.code == 401
+    assert urlopen(origin + "/", timeout=15).status == 200
+    csrf_token = json.loads(request("/api/auth/csrf"))["csrf_token"]
+    # Development runtime checks may create a disposable account; remote checks log in only.
+    auth_path = "/api/auth/register" if args.save_state and os.getenv("SMOKE_REGISTER") == "true" else "/api/auth/login"
+    login_data = {"username": user, "password": password}
+    if auth_path.endswith("register"):
+        login_data.update(display_name="실행 검증", student_id="00000001", password_confirm=password)
+    request(auth_path, method="POST", data=json.dumps(login_data).encode(), content_type="application/json")
+    csrf_token = json.loads(request("/api/auth/csrf"))["csrf_token"]
     assert b"/assets/js/app.js" in request("/")
     assert b"function App" in request("/assets/js/app.js")
     assert b"CampusMap" in request("/assets/js/campus-map.js")
@@ -70,7 +76,6 @@ def main():
     if args.save_state:
         if args.save_state.exists():
             parser.error("Choose a new state filename.")
-        owner = secrets.token_hex(32)
         boundary = secrets.token_hex(16)
         body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"check.png\"\r\nContent-Type: image/png\r\n\r\n".encode()
                 + sample_png() + f"\r\n--{boundary}--\r\n".encode())
@@ -79,22 +84,22 @@ def main():
                    "location":"학생회관 시연용", "author":"배포 검증", "contact":"check@example.com",
                    "keywords":["deployment-check"], "image_path":upload["image_path"],
                    "latitude":37.4966, "longitude":126.9544}
-        item = json.loads(request("/api/items", method="POST", data=json.dumps(payload).encode(), content_type="application/json", owner=owner))
-        state = {"id":item["id"], "title":item["title"], "image_path":item["image_path"], "owner":owner,
+        item = json.loads(request("/api/items", method="POST", data=json.dumps(payload).encode(), content_type="application/json"))
+        state = {"id":item["id"], "title":item["title"], "image_path":item["image_path"],
                  "latitude":item["latitude"], "longitude":item["longitude"]}
         args.save_state.parent.mkdir(parents=True, exist_ok=True)
         with args.save_state.open("x", encoding="utf-8") as output:
             json.dump(state, output)
-        print("Health, access protection, frontend, image upload and report creation passed.")
+        print("Health, account login, frontend, image upload and report creation passed.")
     else:
         state = json.loads(args.verify_state.read_text(encoding="utf-8"))
-        item = json.loads(request(f"/api/items/{state['id']}", owner=state["owner"]))
+        item = json.loads(request(f"/api/items/{state['id']}"))
         assert item["title"] == state["title"] and item["title"].startswith("deployment-check-")
         assert item["image_path"] == state["image_path"] and item["is_mine"] is True
         assert item["latitude"] == state["latitude"] and item["longitude"] == state["longitude"]
         assert request(item["image_path"]) == sample_png()
         if args.cleanup:
-            request(f"/api/items/{state['id']}", method="DELETE", owner=state["owner"])
+            request(f"/api/items/{state['id']}", method="DELETE")
         print("Restart persistence of report, photo and owner identity passed.")
 
 

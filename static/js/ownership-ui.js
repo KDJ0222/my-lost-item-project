@@ -9,7 +9,7 @@
     try {localStorage.setItem('campus-find-owner-v1',token);} catch (_) { /* No persistent browser storage. */ }
   }
   async function api(path,options={}) {
-    const headers=new Headers(options.headers);headers.set('X-Owner-Token',token);
+    const headers=new Headers(options.headers);
     let response;
     try {response=await fetch(path,{...options,headers,cache:'no-store'});} catch (_) {throw new Error('서버에 연결하지 못했습니다. 연결을 확인한 뒤 다시 시도해 주세요.');}
     const data=await response.json();

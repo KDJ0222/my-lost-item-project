@@ -18,11 +18,11 @@ COPY main.py config.py database.py models.py schemas.py ./
 COPY routers/ ./routers/
 COPY services/ ./services/
 COPY resources/ ./resources/
-COPY templates/index.html templates/ownership-check.html templates/ownership-demo.html ./templates/
+COPY templates/index.html templates/auth.html templates/ownership-check.html templates/ownership-demo.html ./templates/
 COPY static/css/ ./static/css/
 COPY static/js/ ./static/js/
 COPY static/vendor/ ./static/vendor/
-COPY scripts/start_server.py scripts/data_backup.py scripts/smoke_gemini.py ./scripts/
+COPY scripts/start_server.py scripts/data_backup.py scripts/smoke_gemini.py scripts/create_admin.py ./scripts/
 
 USER app
 EXPOSE 8000

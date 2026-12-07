@@ -1,4 +1,4 @@
-"""Exercise production startup, persistence and backup/restore with disposable data.
+"""Exercise account startup, persistence and backup/restore with disposable data.
 
 This uses only the standard library and the project's runtime requirements.
 No real Gemini request or project database is used.
@@ -26,9 +26,10 @@ def main():
         env = os.environ.copy()
         for name in ("DATABASE_URL", "UPLOAD_DIR"):
             env.pop(name, None)
-        env.update(APP_ENV="production", DATA_DIR=str(root / "data"), PORT=str(port),
-                   GEMINI_API_KEY="runtime-check-placeholder-key", APP_ACCESS_USERNAME="campus",
-                   APP_ACCESS_PASSWORD=secrets.token_urlsafe(24), ALLOWED_HOSTS="127.0.0.1,localhost",
+        env.update(APP_ENV="development", DATA_DIR=str(root / "data"), PORT=str(port),
+                   GEMINI_API_KEY="runtime-check-placeholder-key",
+                   SMOKE_USERNAME="runtime_check", SMOKE_PASSWORD=secrets.token_urlsafe(24),
+                   SMOKE_REGISTER="true", SESSION_COOKIE_SECURE="false", PUBLIC_ORIGIN="", ALLOWED_HOSTS="127.0.0.1,localhost",
                    CORS_ORIGINS="", ENABLE_API_DOCS="false", PYTHONUTF8="1")
         url = f"http://127.0.0.1:{port}"
         process = None
@@ -50,7 +51,7 @@ def main():
                     pass
                 time.sleep(0.1)
             log.flush(); log.seek(0)
-            raise RuntimeError("Production test server did not become ready.\n" + log.read())
+            raise RuntimeError("Test server did not become ready.\n" + log.read())
 
         def stop():
             nonlocal process
@@ -89,7 +90,7 @@ def main():
             state = root / "state.json"
             start()
             run("scripts.smoke_deployment", "--url", url, "--save-state", state)
-            stop(); start()
+            stop(); env["SMOKE_REGISTER"] = "false"; start()
             run("scripts.smoke_deployment", "--url", url, "--verify-state", state)
             backup = root / "campus.zip"
             run("scripts.data_backup", "backup", "--output", backup)
@@ -99,7 +100,7 @@ def main():
             env["DATA_DIR"] = str(restored)
             start()
             run("scripts.smoke_deployment", "--url", url, "--verify-state", state, "--cleanup")
-            print("Isolated production runtime and backup/restore checks passed.")
+            print("Isolated account runtime and backup/restore checks passed.")
         finally:
             stop()
             log.close()

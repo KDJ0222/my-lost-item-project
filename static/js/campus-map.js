@@ -13,7 +13,7 @@
       Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180 ? {latitude, longitude} : null;
   }
 
-  function CampusMap({value, onChange, disabled = false, readOnly = false, required = false}) {
+  function CampusMap({value, onChange, disabled = false, readOnly = false, required = false, locationKey = ''}) {
     const point = coordinates(value);
     const [catalog, setCatalog] = useState(() => window.CampusLocations.getData());
     const [boundaryError, setBoundaryError] = useState('');
@@ -37,6 +37,11 @@
     }
 
     useEffect(() => () => {request.current += 1;}, []);
+
+    useEffect(() => {
+      request.current += 1;
+      setLocating(false);
+    }, [locationKey]);
 
     useEffect(() => {
       let active = true;
@@ -174,7 +179,7 @@
       h('h3', null, readOnly ? '신고 위치' : required ? '지도에서 위치 선택 *' : '지도에서 위치 선택 (선택)'),
       !readOnly && h('p', {className:'muted'},
         '지도를 누르거나 핀을 옮겨 발견·분실 장소를 지정해 주세요. 층수·호실은 상세 위치에 입력해 주세요. ',
-        '현재 위치는 버튼을 누르고 권한을 허용할 때만 확인하며, 선택한 좌표는 신고 저장 후 다른 사람에게 표시됩니다.'),
+        '현재 위치는 버튼을 누르고 권한을 허용할 때만 확인합니다. 정확한 좌표는 작성자·관리자와 해당 물품의 1차 검증 통과자만 볼 수 있습니다.'),
       !readOnly && h('div', {className:'map-actions'},
         h('button', {type:'button', className:'button secondary', onClick:locate, disabled:disabled || locating || !supported || !catalog},
           locating ? '현재 위치 확인 중…' : '현재 위치 가져오기'),
@@ -195,7 +200,7 @@
       tileError && h('p', {className:'map-notice', role:'status'}, '지도 배경 일부를 불러오지 못했습니다. 연결 상태를 확인해 주세요. 선택한 좌표는 유지됩니다.'),
       h('p', {className:'map-coordinates', 'aria-live':'polite'}, readOnly && !point ? '지도 위치가 등록되지 않았습니다.' : coordinateText,
         point && accuracy > 0 ? ` (오차 약 ${Math.round(accuracy)}m)` : ''),
-      !readOnly && h('p', {className:'map-help'}, required ? '캠퍼스 안의 위치를 선택해야 저장할 수 있어요. 키보드는 지도에 초점을 맞추고 방향키로 이동한 뒤 Enter를 누르세요.' : '기존 신고의 위치를 지도에서 추가할 수 있어요. 키보드는 지도에 초점을 맞추고 방향키로 이동한 뒤 Enter를 누르세요.'),
+      !readOnly && h('p', {className:'map-help'}, required ? '캠퍼스 안의 위치를 선택해야 저장할 수 있어요. 키보드는 지도에 초점을 맞추고 방향키로 이동한 뒤 Enter를 누르세요.' : '지도 위치 없이도 장소를 입력해 저장할 수 있어요. 지도를 사용하려면 교내 위치를 선택해 주세요. 키보드는 지도에 초점을 맞추고 방향키로 이동한 뒤 Enter를 누르세요.'),
       h('p', {className:'map-source'}, '경계·건물 데이터: ', h('a', {href:'https://www.openstreetmap.org/copyright', target:'_blank', rel:'noopener noreferrer'}, '© OpenStreetMap contributors'), ' · 지도 경계와 현재 위치에는 오차가 있을 수 있어요.'),
       !readOnly && message && h('p', {className:'map-message', role:'status'}, message));
   }

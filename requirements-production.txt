@@ -8,3 +8,4 @@ google-genai==3.4.0
 httpx2==2.16.2
 python-dotenv==1.2.4
 Pillow==12.3.0
+argon2-cffi==25.1.0
