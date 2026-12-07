@@ -337,8 +337,61 @@ function Detail({item, onClose, onDeleted, onEdit, onUpdated, onBusy, notify}) {
           button('내 등록 삭제', () => setConfirmDelete(true), 'button danger', {disabled:busy})))));
 }
 
+function ReportFeed({type, title, query, building, revision, onOpen}) {
+  const [status, setStatus] = useState('');
+  const [rows, setRows] = useState([]);
+  const [offset, setOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [request, setRequest] = useState(0);
+  const controllerRef = useRef(null);
+  const filtersKey = JSON.stringify([type, query, building, status, revision]);
+  const [loadedKey, setLoadedKey] = useState(null);
+  async function fetchPage(start, controller) {
+    const params = new URLSearchParams({report_type:type, offset:String(start), limit:'20'});
+    if (query.trim()) params.set('keyword', query.trim());
+    if (building !== '전체') params.set('location', building);
+    if (status) params.set('status', status);
+    try {
+      const result = await api('/api/items?' + params, {signal:controller.signal});
+      if (controller.signal.aborted) return;
+      setRows(prev => start ? [...prev, ...result.map(present).filter(x => !prev.some(y => y.id === x.id))] : result.map(present));
+      setOffset(start + result.length);
+      setHasMore(result.length === 20);
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err.message);
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    setLoadedKey(filtersKey); setRows([]); setOffset(0); setHasMore(false); setError(''); setLoading(true);
+    const timer = setTimeout(() => fetchPage(0, controller), query.trim() ? 250 : 0);
+    return () => {clearTimeout(timer); controller.abort();};
+  }, [filtersKey, request]);
+  function loadMore() {
+    if (loading || filtersKey !== loadedKey || !hasMore) return;
+    setLoading(true); setError(''); fetchPage(offset, controllerRef.current);
+  }
+  const heading = 'report-list-' + type;
+  const pending = filtersKey !== loadedKey;
+  return h('section', {className:'report-list-section', 'aria-labelledby':heading, 'aria-busy':pending || loading},
+    h('div', {className:'section-heading'}, h('h3', {id:heading}, title),
+      h('div', {className:'feed-filters'}, h('select', {value:status, onChange:e => setStatus(e.target.value), 'aria-label':title + ' 처리 상태'},
+        h('option', {value:''}, '전체 상태'), h('option', {value:'open'}, '진행 중'), h('option', {value:'resolved'}, '해결 완료')))),
+    !pending && rows.length > 0 && h('div', {className:'grid'}, ...rows.map(item => h(ItemCard, {key:item.id, item, onOpen}))),
+    (pending || loading) && h('p', {className:'loading-text', role:'status'}, '신고를 불러오고 있어요…'),
+    !pending && !loading && error && h('div', {className:'empty error-box', role:'alert'}, error,
+      button('다시 불러오기', () => offset ? loadMore() : setRequest(n => n + 1), 'button secondary')),
+    !pending && !loading && !error && !rows.length && h('p', {className:'muted'}, '조건에 맞는 ' + title + '가 없어요.'),
+    !pending && !loading && !error && hasMore && h('div', {className:'load-more'}, button(title + ' 더 불러오기', loadMore, 'button secondary')));
+}
+
 function App() {
-  const [page, setPage] = useState('home'), [query, setQuery] = useState(''), [building, setBuilding] = useState('전체'), [kind, setKind] = useState('전체');
+  const [page, setPage] = useState('home'), [query, setQuery] = useState(''), [building, setBuilding] = useState('전체');
   const [showAllLocations, setShowAllLocations] = useState(false);
   const [status, setStatus] = useState(''), [editing, setEditing] = useState(null);
   const [items, setItems] = useState([]), [loading, setLoading] = useState(true), [moreBusy, setMoreBusy] = useState(false), [hasMore, setHasMore] = useState(false);
@@ -349,16 +402,11 @@ function App() {
   function params(offset = 0) {
     const value = new URLSearchParams({offset:String(offset), limit:'20'});
     if (status) value.set('status', status);
-    if (page === 'mine') value.set('mine', 'true');
-    else {
-      if (query.trim()) value.set('keyword', query.trim());
-      if (building !== '전체') value.set('location', building);
-      if (kind !== '전체') value.set('report_type', kind === '분실' ? 'lost' : 'found');
-    }
+    value.set('mine', 'true');
     return value;
   }
   useEffect(() => {
-    if (page === 'report') return;
+    if (page !== 'mine') return;
     const controller = new AbortController();
     listAbort.current = controller; viewVersion.current += 1;
     setLoading(true); setMoreBusy(false); setError(''); setItems([]); setHasMore(false);
@@ -368,9 +416,9 @@ function App() {
         if (!controller.signal.aborted) {setItems(result.map(present)); setHasMore(result.length === 20);}
       } catch (err) {if (!controller.signal.aborted) setError(err.message);}
       finally {if (!controller.signal.aborted) setLoading(false);}
-    }, page === 'home' && query ? 250 : 0);
+    }, 0);
     return () => {clearTimeout(timer); controller.abort();};
-  }, [page, query, building, kind, status, revision]);
+  }, [page, status, revision]);
   async function loadMore() {
     if (moreBusy || loading) return;
     const version = viewVersion.current;
@@ -409,9 +457,10 @@ function App() {
       message && h('div', {className:'notice', role:'status'}, h('span', null, message), button('닫기', () => setMessage(''), 'text-button')),
       page === 'home' && h(React.Fragment, null,
         h('section', {className:'hero'}, h('div', {className:'hero-copy'}, h('div', {className:'eyebrow'}, 'CAMPUS LOST & FOUND'),
-          h('h1', null, '잃어버린 물건을', h('br'), '캠퍼스에서 찾아보세요'), h('p', null, '분실물 게시글을 확인하고,', h('br'), '주운 물건은 등록해 주세요.'),
-          h('div', {className:'hero-actions'}, button('＋ 물건을 주웠어요', () => report('발견')), button('물건을 잃어버렸어요 ↗', () => report('분실'), 'button secondary'))),
-          h('div', {className:'hero-art', 'aria-hidden':true}, h('span', {className:'orbit orbit-one'}), h('span', {className:'orbit orbit-two'}), h('div', {className:'floating-card float-one'}, '🔑', h('small', null, '여기 있었네요!')), h('div', {className:'floating-card float-two'}, '🎧'), h('div', {className:'round-mark'}, '↗'), h('div', {className:'art-caption'}, 'LOST. FOUND. CONNECTED.'))),
+          h('h1', null, '잃어버린 물건을', h('br'), '캠퍼스에서 찾아보세요'), h('p', null, '분실물 게시글을 확인하고, 주운 물건은 등록해 주세요.')),
+          h('div', {role:'group', 'aria-label':'물건 신고', style:{display:'grid', alignContent:'center', gap:'14px', minWidth:0, padding:'clamp(0px, 2vw, 24px)'}},
+            button('물건을 주웠어요', () => report('발견'), 'button', {style:{width:'100%', minHeight:'76px', fontSize:'clamp(1rem, 2vw, 1.35rem)', whiteSpace:'normal'}}),
+            button('물건을 잃어버렸어요', () => report('분실'), 'button secondary', {style:{width:'100%', minHeight:'76px', fontSize:'clamp(1rem, 2vw, 1.35rem)', whiteSpace:'normal'}}))),
         h('section', {className:'search-area', 'aria-label':'분실물 검색'},
           h('div', {className:'search-input'},
             h('span', {'aria-hidden':true}, '⌕'),
@@ -437,11 +486,9 @@ function App() {
                         ...group.places.map(b =>
                           button((building === b ? '✓ ' : '') + b, () => setBuilding(b), 'chip ' + (building === b ? 'selected' : ''), {key:b, 'aria-pressed':building === b})))))))),
         h('section', {className:'feed'}, h('div', {className:'section-heading'},
-          h('div', null, h('span', {className:'eyebrow'}, 'ON CAMPUS'), h('h2', null, '캠퍼스 분실물 ', h('span', {className:'count'}, loading ? '…' : items.length + (hasMore ? '+' : '')))),
-          h('div', {className:'feed-filters'},
-            h('select', {value:kind, onChange:e => setKind(e.target.value), 'aria-label':'신고 유형'}, ...['전체','발견','분실'].map(k => h('option', {key:k, value:k}, k === '전체' ? '모든 신고' : k + ' 신고'))), statusFilter())),
-          h('p', {className:'muted'}, '캠퍼스에서 등록한 분실·습득 신고를 최신순으로 보여 드려요.'), loadingView, errorView,
-          !loading && !error && (items.length ? cards(items) : h('div', {className:'empty'}, '아직 등록된 물품이 없거나 검색 결과가 없어요.', h('p', null, '다른 검색어나 장소를 선택하거나 새 신고를 등록해 보세요.'), button('필터 초기화', () => {setQuery(''); setBuilding('전체'); setKind('전체'); setStatus('');}, 'button secondary'))), moreView)),
+          h('div', null, h('span', {className:'eyebrow'}, 'ON CAMPUS'), h('h2', null, '캠퍼스 분실물'))),
+          h(ReportFeed, {type:'found', title:'발견 신고', query, building, revision, onOpen:openItem}),
+          h(ReportFeed, {type:'lost', title:'분실 신고', query, building, revision, onOpen:openItem}))),
       page === 'report' && h(ReportForm, {key:editing?.id || 'new', item:editing, kind:reportKind, setKind:setReportKind,
         onBack:() => {if (editing) {setPage('mine'); setSelected(editing); setEditing(null);} else navigate('home');}, notify:setMessage, onBusy:setBusy,
         onSaved:saved => {setPage('mine'); setRevision(x => x + 1); if (editing) setSelected(present(saved)); setEditing(null);
