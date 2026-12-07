@@ -24,6 +24,14 @@ def sample_png():
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"\x00\x14\x5f\x4c")) + chunk(b"IEND", b"")
 
 
+def sample_report(image_path):
+    return {"title":"deployment-check-" + secrets.token_hex(8), "category":"검증용",
+            "location":"학생회관 시연용", "author":"배포 검증", "contact":"check@example.com",
+            # Ownership proof must contain a feature beyond the public title.
+            "keywords":["underside-marker"], "image_path":image_path,
+            "latitude":37.4966, "longitude":126.9544}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://127.0.0.1:8000")
@@ -80,10 +88,7 @@ def main():
         body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"check.png\"\r\nContent-Type: image/png\r\n\r\n".encode()
                 + sample_png() + f"\r\n--{boundary}--\r\n".encode())
         upload = json.loads(request("/api/images", method="POST", data=body, content_type="multipart/form-data; boundary=" + boundary))
-        payload = {"title":"deployment-check-" + secrets.token_hex(8), "category":"검증용",
-                   "location":"학생회관 시연용", "author":"배포 검증", "contact":"check@example.com",
-                   "keywords":["deployment-check"], "image_path":upload["image_path"],
-                   "latitude":37.4966, "longitude":126.9544}
+        payload = sample_report(upload["image_path"])
         item = json.loads(request("/api/items", method="POST", data=json.dumps(payload).encode(), content_type="application/json"))
         state = {"id":item["id"], "title":item["title"], "image_path":item["image_path"],
                  "latitude":item["latitude"], "longitude":item["longitude"]}

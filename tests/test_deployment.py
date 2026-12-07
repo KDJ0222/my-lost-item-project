@@ -11,6 +11,7 @@ from conftest import account_headers
 from database import make_engine
 from main import create_app
 from scripts.start_server import server_options
+from scripts.smoke_deployment import sample_png, sample_report
 
 
 def production_settings(root):
@@ -25,6 +26,18 @@ def production_settings(root):
 def credentials(settings):
     value = base64.b64encode((settings.access_username + ":" + settings.access_password).encode()).decode()
     return {"Authorization":"Basic " + value, "X-Owner-Token":"a" * 64}
+
+
+def test_deployment_sample_has_private_features_and_can_be_registered(client):
+    photo = sample_png()
+    upload = client.post('/api/images', files={'file':('check.png', photo, 'image/png')})
+    assert upload.status_code == 201, upload.text
+    payload = sample_report(upload.json()['image_path'])
+    assert all(keyword not in payload['title'] for keyword in payload['keywords'])
+    saved = client.post('/api/items', json=payload)
+    assert saved.status_code == 201, saved.text
+    assert saved.json()['ownership_check_available'] is True
+    assert client.get(saved.json()['image_path']).content == photo
 
 
 def test_production_auth_static_boundaries_and_health(tmp_path):
