@@ -6,6 +6,21 @@ const buildings = ['전체','학생회관','중앙도서관','진리관','조만
   '베어드홀','문화관','미래관','안익태기념관','교육관','백마관','한경직기념관','벤처중소기업센터',
   '신양관','한국기독교박물관','연구관','창신관','글로벌브레인홀','레지던스홀','전산관','정보과학관',
   '웨스트민스터홀','창의관','운동장','중앙 광장','길','건물(이름 미확인)','기타'];
+  const locationGroups = [
+  {
+    label: '주요 · 학생시설',
+    places: ['전체', '학생회관', '중앙도서관', '한경직기념관', '웨스트민스터홀', '레지던스홀', '한국기독교박물관']
+  },
+  {
+    label: '강의 · 연구동',
+    places: ['진리관', '조만식기념관', '숭덕경상관', '형남공학관', '베어드홀', '문화관', '미래관', '안익태기념관', '교육관', '백마관', '신양관', '연구관', '창신관', '글로벌브레인홀', '전산관', '정보과학관', '창의관', '벤처중소기업센터']
+  },
+  {
+    label: '야외 · 기타',
+    places: ['운동장', '중앙 광장', '길', '건물(이름 미확인)', '기타']
+  }
+];
+const featuredBuildings = ['전체', '학생회관', '중앙도서관', '조만식기념관', '숭덕경상관', '형남공학관', '베어드홀', '정보과학관'];
 const identity = window.OwnershipUI?.token || (() => {
   const key = 'campus-find-owner-v1';
   let token;
@@ -447,6 +462,7 @@ function AdminAccounts({onBusy, notify}) {
 
 function App() {
   const [page, setPage] = useState(() => {const value = new URLSearchParams(location.search).get('view'); return ['mine','report','admin'].includes(value) ? value : 'home';}), [query, setQuery] = useState(''), [building, setBuilding] = useState('전체'), [kind, setKind] = useState('전체');
+  const [showAllLocations, setShowAllLocations] = useState(false);
   const [status, setStatus] = useState(''), [editing, setEditing] = useState(null);
   const [items, setItems] = useState([]), [loading, setLoading] = useState(true), [moreBusy, setMoreBusy] = useState(false), [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState(''), [message, setMessage] = useState(''), [selected, setSelected] = useState(null), [reportKind, setReportKind] = useState(() => new URLSearchParams(location.search).get('kind') === 'lost' ? '분실' : '발견');
@@ -519,19 +535,40 @@ function App() {
   const moreView = !loading && !error && hasMore && h('div', {className:'load-more'}, button(moreBusy ? '불러오는 중…' : '더 불러오기', loadMore, 'button secondary', {disabled:moreBusy}));
   return h(React.Fragment, null,
     h('header', {className:'topbar'}, h('div', {className:'bar-inner'},
-      button(h(React.Fragment, null, h('span', {className:'brand-icon'}, '↗'), '캠퍼스 찾음'), () => navigate('home'), 'brand', {disabled:busy}),
+      button(h(React.Fragment, null, h('span', {className:'brand-icon'}, '↗'), '찾았숭'), () => navigate('home'), 'brand', {disabled:busy}),
       h('nav', {'aria-label':'주 메뉴'}, button('분실물 찾기', () => navigate('home'), 'nav ' + (page === 'home' ? 'active' : ''), {disabled:busy}), button('내 정보', () => navigate('mine'), 'nav ' + (page === 'mine' ? 'active' : ''), {disabled:busy}), h('a', {href:'/ownership-demo', className:'nav', style:{textDecoration:'none'}}, '소유 확인 데모')),
       h('div', {className:'account-controls'}, account ? h(React.Fragment, null, h('span', null, account.display_name), account.role === 'admin' && button('관리자', () => navigate('admin'), 'nav'), button('로그아웃', () => window.CampusAuth.logout().catch(error => setMessage(error.message)), 'nav')) : h(React.Fragment, null, h('a', {className:'nav', href:'/login'}, '로그인'), h('a', {className:'nav', href:'/signup'}, '회원가입'))))),
     h('main', null,
       message && h('div', {className:'notice', role:'status'}, h('span', null, message), button('닫기', () => setMessage(''), 'text-button')),
       page === 'home' && h(React.Fragment, null,
         h('section', {className:'hero'}, h('div', {className:'hero-copy'}, h('div', {className:'eyebrow'}, 'CAMPUS LOST & FOUND'),
-          h('h1', null, '잃어버린 물건,', h('br'), '다시 만나는 곳.'), h('p', null, '캠퍼스에서 놓친 소중한 물건.', h('br'), '발견한 마음과 찾는 마음을 연결해요.'),
+          h('h1', null, '잃어버린 물건을', h('br'), '캠퍼스에서 찾아보세요'), h('p', null, '분실물 게시글을 확인하고,', h('br'), '주운 물건은 등록해 주세요.'),
           h('div', {className:'hero-actions'}, button('＋ 물건을 주웠어요', () => report('발견')), button('물건을 잃어버렸어요 ↗', () => report('분실'), 'button secondary'))),
           h('div', {className:'hero-art', 'aria-hidden':true}, h('span', {className:'orbit orbit-one'}), h('span', {className:'orbit orbit-two'}), h('div', {className:'floating-card float-one'}, '🔑', h('small', null, '여기 있었네요!')), h('div', {className:'floating-card float-two'}, '🎧'), h('div', {className:'round-mark'}, '↗'), h('div', {className:'art-caption'}, 'LOST. FOUND. CONNECTED.'))),
         h('section', {className:'search-area', 'aria-label':'분실물 검색'},
-          h('div', {className:'search-input'}, h('span', {'aria-hidden':true}, '⌕'), h('input', {value:query, maxLength:100, onChange:e => setQuery(e.target.value), placeholder:'어떤 물건을 찾고 있나요? 이름, 색상, 장소로 검색', 'aria-label':'물품 검색'}), query && button('지우기', () => setQuery(''), 'text-button')),
-          h('div', {className:'filter-label'}, '장소별로 찾아보기'), h('div', {className:'chips'}, ...buildings.map(b => button(b, () => setBuilding(b), 'chip ' + (building === b ? 'selected' : ''), {key:b, 'aria-pressed':building === b})))),
+          h('div', {className:'search-input'},
+            h('span', {'aria-hidden':true}, '⌕'),
+            h('input', {value:query, maxLength:100, onChange:e => setQuery(e.target.value), placeholder:'어떤 물건을 찾고 있나요? 이름, 색상, 장소로 검색', 'aria-label':'물품 검색'}),
+            query && button('지우기', () => setQuery(''), 'text-button')),
+          h('div', {className:'location-filter-box'},
+            h('div', {className:'filter-header'},
+              h('div', {className:'filter-title-wrap'},
+                h('span', {className:'filter-label'}, '장소별로 찾아보기'),
+                building !== '전체' && h('span', {className:'active-location-badge'}, '선택됨: ' + building)),
+              h('div', {className:'filter-controls'},
+                building !== '전체' && button('초기화', () => setBuilding('전체'), 'text-button small-reset'),
+                button(showAllLocations ? '접기 ▲' : `전체 장소 보기 (${buildings.length - 1}) ▼`, () => setShowAllLocations(prev => !prev), 'toggle-locations-btn', {'aria-expanded':showAllLocations}))),
+            !showAllLocations
+              ? h('div', {className:'chips featured-chips'},
+                  ...(featuredBuildings.includes(building) ? featuredBuildings : ['전체', building, ...featuredBuildings.slice(1)]).map(b =>
+                    button((building === b ? '✓ ' : '') + b, () => setBuilding(b), 'chip ' + (building === b ? 'selected' : ''), {key:b, 'aria-pressed':building === b})))
+              : h('div', {className:'location-groups'},
+                  ...locationGroups.map(group =>
+                    h('div', {key:group.label, className:'location-group'},
+                      h('span', {className:'group-name'}, group.label),
+                      h('div', {className:'chips'},
+                        ...group.places.map(b =>
+                          button((building === b ? '✓ ' : '') + b, () => setBuilding(b), 'chip ' + (building === b ? 'selected' : ''), {key:b, 'aria-pressed':building === b})))))))),
         h('section', {className:'feed'}, h('div', {className:'section-heading'},
           h('div', null, h('span', {className:'eyebrow'}, 'ON CAMPUS'), h('h2', null, '캠퍼스 분실물 ', h('span', {className:'count'}, loading ? '…' : items.length + (hasMore ? '+' : '')))),
           h('div', {className:'feed-filters'},
@@ -542,7 +579,7 @@ function App() {
         onBack:() => {if (editing) {setPage(editing.is_mine ? 'mine' : 'admin'); setSelected(editing); setEditing(null);} else navigate('home');}, notify:setMessage, onBusy:setBusy,
         onSaved:saved => {setPage(editing && !editing.is_mine ? 'admin' : 'mine'); setRevision(x => x + 1); if (editing) setSelected(present(saved)); setEditing(null);
           setMessage(editing ? '수정 내용을 저장했습니다.' : '등록했습니다. 내 정보에서 등록한 물품을 확인할 수 있어요.'); window.scrollTo({top:0});}}),
-      page === 'mine' && h('section', {className:'mine'}, h('div', {className:'eyebrow'}, 'MY CAMPUS'), h('h1', null, '내가 연결한 마음들'),
+      page === 'mine' && h('section', {className:'mine'}, h('div', {className:'eyebrow'}, 'MY CAMPUS'), h('h1', null, '내 정보'),
         h('div', {className:'profile'}, h('span', {className:'avatar'}, '나'), h('div', null, h('h2', null, account?.display_name + '님의 등록 물품'), h('p', null, '같은 계정으로 로그인하면 다른 기기에서도 내 신고를 관리할 수 있어요.'))),
         h('p', {className:'field-hint'}, '이전 브라우저에서 등록한 신고가 있다면 직접 가져올 수 있습니다. 이름만 같은 신고는 가져오지 않습니다.'), button('이 브라우저의 이전 신고 가져오기', importLegacy, 'button secondary'),
         h('div', {className:'my-filter'}, h('span', {className:'muted'}, '처리 상태로 보기'), statusFilter()),
@@ -550,7 +587,7 @@ function App() {
           items.some(item => item.kind === k) ? cards(items.filter(item => item.kind === k)) : h('div', {className:'empty'}, status ? '선택한 상태에 해당하는 물품이 없어요.' : '아직 등록한 물품이 없어요.', h('div', null,
             status ? button('전체 상태 보기', () => setStatus(''), 'button secondary') : button(k + ' 신고하기', () => report(k), 'button secondary'))))), moreView),
       page === 'admin' && account?.role === 'admin' && h('section', {className:'mine'}, h('h1', null, '관리자'), h(AdminAccounts, {onBusy:setBusy,notify:setMessage}), h('h2', null, '신고 관리'), h('p', null, '신고 상세에서 본문 수정·처리 상태 변경·삭제를 할 수 있습니다.'), loadingView, errorView, cards(items), moreView),
-      h('footer', null, h('strong', null, '캠퍼스 찾음'), h('span', null, '작은 발견이, 누군가에게는 큰 안심.'), h('a', {href:'/ownership-demo'}, '소유 확인 데모'), h('small', null, '우리 캠퍼스 분실물 연결 공간'))),
+      h('footer', null, h('strong', null, '찾았숭'), h('span', null, '주운 물건을 등록해 주인을 찾아주세요.'), h('a', {href:'/ownership-demo'}, '소유 확인 데모'), h('small', null, '숭실대학교 캠퍼스 분실물 서비스'))),
     h('div', {className:'mobile-nav'}, button('⌂ 홈', () => navigate('home'), 'nav ' + (page === 'home' ? 'active' : ''), {disabled:busy}), button('＋ 신고', () => report('발견'), 'nav', {disabled:busy}), button('○ 내 정보', () => navigate('mine'), 'nav ' + (page === 'mine' ? 'active' : ''), {disabled:busy})),
     selected && h(Detail, {key:selected.id, item:selected, onClose:() => setSelected(null), notify:setMessage, onBusy:setBusy, onEdit:editItem,
       onUpdated:saved => {setSelected(present(saved)); setRevision(x => x + 1);},
@@ -570,3 +607,4 @@ function mountApp() {
 }
 if (window.CampusAuth) window.CampusAuth.ready.then(mountApp).catch(() => {document.getElementById('root').textContent = '로그인 정보를 확인하지 못했습니다. 새로고침해 주세요.';});
 else mountApp();
+
