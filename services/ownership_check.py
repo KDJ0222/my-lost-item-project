@@ -1,6 +1,7 @@
 """Server-side first-stage rules. The catalog contains questions, never answers."""
 from datetime import datetime, timezone
 from functools import lru_cache
+from copy import deepcopy
 import json
 import re
 
@@ -11,6 +12,7 @@ from models import ItemVerification
 from services.feature_values import canonical_feature, normalized
 
 REGISTERED_PROFILE = "registered_features"
+COMMON_PROFILE = "universal"
 FEATURE_POLICY = "2"
 REGISTERED_FIELDS = {
     "color": ("물품의 색상은 무엇인가요?", 50),
@@ -81,6 +83,8 @@ def sync_registered_features(item):
 
 
 def questions_for(config):
+    if config.profile_id == COMMON_PROFILE:
+        return common_profile(config.reference)
     if config.profile_id != REGISTERED_PROFILE:
         return profile_for(config.profile_id)
     fields = []
@@ -132,18 +136,122 @@ def profile_for(profile_id):
     return next((entry for entry in catalog()["profiles"] if entry["id"] == profile_id), None)
 
 
-def validate_answers(profile_id, answers):
+def canonical_brand(value):
+    brand = value.strip()
+    key = normalized(brand)
+    if key in {'', '모름', '미상', '없음', '기타', '브랜드없음', '확인불가', 'unknown', 'other', 'none'}:
+        return None
+    for profile in catalog()['profiles']:
+        for field in profile['fields']:
+            if field['id'] == 'brand':
+                for option in field['options']:
+                    if key in {normalized(option['value']), normalized(option['label'])}:
+                        return option['label'] if option['value'] != 'other' else None
+    return next((name for group in catalog()['brand_groups'] for name in group if normalized(name) == key), brand)
+
+
+def common_profile(answers=None):
+    """Every category shares five questions; an identified brand adds a sixth."""
+    profile = deepcopy(profile_for(COMMON_PROFILE))
+    brand = (answers or {}).get('brand', '').strip()
+    if brand:
+        groups = catalog()['brand_groups']
+        group = next((group for group in groups if any(normalized(name) == normalized(brand) for name in group)),
+                     ['삼성', '애플', '나이키', '아디다스', '락앤락'])
+        choices = sorted(set([*group, brand]))
+        profile['fields'].insert(1, {'id': 'brand', 'label': '어느 브랜드의 제품인가요?', 'kind': 'core',
+            'hint': '목록에 없으면 직접 입력하거나 확인 불가를 선택해 주세요.', 'allow_custom': True,
+            'options': [{'value': name, 'label': name} for name in choices] + [{'value': 'unknown', 'label': '확인 불가'}]})
+    return profile
+
+
+def common_answers(profile_id, answers):
+    """Preserve known answers from the former category templates without guessing missing ones."""
+    if profile_id == COMMON_PROFILE:
+        return dict(answers)
+    result = {key: value for key, value in answers.items()
+              if key in {'color', 'material', 'scratch', 'sticker', 'engraving'}}
     profile = profile_for(profile_id)
+    if profile and answers.get('brand') not in (None, '', 'other'):
+        field = next((field for field in profile['fields'] if field['id'] == 'brand'), None)
+        option = next((option for option in field['options'] if option['value'] == answers['brand']), None) if field else None
+        if option:
+            result['brand'] = option['label']
+    return result
+
+
+def suggest_verification(source):
+    """Use AI/report evidence for the common questions, regardless of item category."""
+    def value(key):
+        return getattr(source, key, None)
+
+    answers = {}
+    config = value('verification_profile')
+    if config and config.profile_id != REGISTERED_PROFILE:
+        answers.update(common_answers(config.profile_id, config.reference))
+    draft = value('verification')
+    if draft:
+        answers.update(common_answers(draft.profile_id, draft.answers))
+    brand = value('brand')
+    if brand and canonical_brand(brand):
+        answers.setdefault('brand', canonical_brand(brand))
+    text = canonical_feature(' '.join([value('title') or '', value('description') or '', *(value('keywords') or [])]))
+    extra = {'synthetic': ('인조가죽',), 'fabric': ('천',), 'metal': ('스테인리스', '스테인레스', '철제', '알루미늄'),
+             'transparent': ('투명색',), 'mixed': ('다색', '혼합색')}
+    for field in profile_for(COMMON_PROFILE)['fields']:
+        key = field['id']
+        if key in answers:
+            continue
+        if key in ('scratch', 'sticker', 'engraving'):
+            terms = {'scratch': ('스크래치', '흠집'), 'sticker': ('스티커',),
+                     'engraving': ('각인',)}[key]
+            if any(canonical_feature(term) in text for term in terms):
+                # Negation is checked before positive presence; unmentioned is unknown.
+                absent = any(re.search(re.escape(canonical_feature(term)) + r'(?:가|이|은|는)?없', text) for term in terms)
+                present = any(re.search(re.escape(canonical_feature(term)) + r'(?:가|이|은|는)?있', text) for term in terms)
+                bare = any(canonical_feature(keyword) in {canonical_feature(term) for term in terms}
+                           for keyword in value('keywords') or [])
+                if absent:
+                    answers[key] = 'no'
+                elif present or bare:
+                    answers[key] = 'yes'
+            continue
+        candidate = canonical_feature(value(key) or '') if key in ('color', 'material') else text
+        matches = []
+        for option in field['options']:
+            terms = [option['value'], *option['label'].split('·'), *extra.get(option['value'], ())]
+            if any((canonical_feature(term) == candidate if key in ('color', 'material')
+                    else canonical_feature(term) in candidate) for term in terms):
+                matches.append(option['value'])
+        if len(matches) == 1:
+            answers[key] = matches[0]
+    return {'profile_id': COMMON_PROFILE, 'answers': answers}
+
+
+def validate_answers(profile_id, answers):
+    profile = common_profile(answers) if profile_id == COMMON_PROFILE else profile_for(profile_id)
     if not profile:
         raise HTTPException(422, "지원하지 않는 검증용 물품 종류입니다.")
     fields = profile["fields"]
     expected = {field["id"] for field in fields}
+    if (profile_id == COMMON_PROFILE and 'brand' in answers and
+            (not answers['brand'].strip() or len(answers['brand']) > 80)):
+        raise HTTPException(422, '확인된 브랜드 이름을 80자 이내로 입력해 주세요.')
     if set(answers) != expected or any(
         answers.get(field["id"]) not in {option["value"] for option in field["options"]}
         for field in fields
     ):
         raise HTTPException(422, "모든 문항에서 유효한 답변을 하나씩 선택해 주세요.")
     return profile
+
+
+def common_check_ready(answers):
+    try:
+        validate_answers(COMMON_PROFILE, answers)
+    except HTTPException:
+        return False
+    # Public color alone cannot identify an owner. Unknown values never prove a match.
+    return answers.get('material') != 'unknown' or bool(canonical_brand(answers.get('brand', '')))
 
 
 def ready(item):
@@ -170,13 +278,30 @@ def configure_new(item, setup, user):
 def compare(profile_id, reference, answers):
     if profile_id == REGISTERED_PROFILE:
         return compare_registered(reference, answers)
-    profile = validate_answers(profile_id, answers)
     # Incomplete stored data must never silently pass the first stage.
     try:
-        validate_answers(profile_id, reference)
+        profile = validate_answers(profile_id, reference)
     except HTTPException:
         raise HTTPException(409, "등록된 확인용 특징을 다시 설정해야 합니다.") from None
-    differs = lambda field: answers[field["id"]] != reference[field["id"]]
+    if profile_id == COMMON_PROFILE and not common_check_ready(reference):
+        raise HTTPException(409, '등록자가 외형 재질이나 브랜드를 확인한 뒤 검증할 수 있습니다.')
+    def valid_submission(field):
+        value = answers.get(field['id'], '')
+        if field.get('allow_custom'):
+            return bool(value.strip()) and len(value) <= 80 and value != '__custom__'
+        return value in {option['value'] for option in field['options']}
+    if set(answers) != {field['id'] for field in profile['fields']} or any(
+        not valid_submission(field) for field in profile['fields']
+    ):
+        raise HTTPException(422, '모든 문항에서 유효한 답변을 하나씩 선택해 주세요.')
+    def differs(field):
+        key = field['id']
+        if profile_id == COMMON_PROFILE:
+            if reference[key] == 'unknown':
+                return False
+            if key == 'brand':
+                return canonical_brand(answers[key]) != canonical_brand(reference[key])
+        return answers[key] != reference[key]
     if any(field["kind"] == "core" and differs(field) for field in profile["fields"]):
         return {"kind": "mismatch", "match": None}
     match = "additional" if any(field["kind"] == "additional" and differs(field) for field in profile["fields"]) else "exact"

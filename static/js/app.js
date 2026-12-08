@@ -139,10 +139,25 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
   const [imagePath, setImagePath] = useState(item?.image_path || null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [verification, setVerification] = useState({profile_id:'universal', answers:{}});
+  const [verificationRevision, setVerificationRevision] = useState(0);
+  const [verificationReady, setVerificationReady] = useState(!item || !item.is_mine);
+  const verificationTouched = useRef(false);
   const selectedLocation = window.CampusLocations.classify(fields);
   const outside = selectedLocation?.kind === 'outside';
   const fileInput = useRef(null);
   const captureInput = useRef(null);
+  useEffect(() => {
+    if (!item?.is_mine) return;
+    let active = true;
+    api('/api/items/'+item.id+'/ownership/settings').then(data => {
+      if (!active) return;
+      setVerification(data.profile_id === 'universal'
+        ? {profile_id:data.profile_id, answers:data.answers} : data.suggested_verification || {profile_id:'universal',answers:{}});
+      setVerificationRevision(data.revision); setVerificationReady(true);
+    }).catch(error => {if (active) setError(error.message);});
+    return () => {active = false;};
+  }, [item?.id]);
   useEffect(() => {
     if (!file) { setPreview(imagePath || ''); return; }
     const url = URL.createObjectURL(file);
@@ -164,6 +179,7 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
       return false;
     }
     setFile(next); setImagePath(null); setPhotoSource(source); setError('');
+    setVerification({profile_id:'universal',answers:{}}); verificationTouched.current = false;
     return true;
   }
   function chooseFile(event, source = 'upload') {
@@ -183,13 +199,14 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
       const form = new FormData(); form.append('file', file);
       const result = await api('/api/images/analyze', {method:'POST', body:form});
       setImagePath(result.image_path);
+      if (!verificationTouched.current) setVerification(result.verification || {profile_id:'universal',answers:{}});
       setFields(prev => ({...prev,
         title:prev.title.trim() || result.title, category:prev.category.trim() || result.category,
         color:prev.color.trim() || result.color || '', material:prev.material.trim() || result.material || '',
         description:prev.description.trim() || result.description || '',
         keywords:[...new Set([...prev.keywords.split(',').map(x => x.trim()).filter(Boolean), ...result.keywords])].slice(0,20).join(', '),
       }));
-      notify('사진의 특징을 불러왔습니다. 내용을 확인하고 수정한 뒤 등록해 주세요.');
+      notify('사진의 특징과 선택형 정답 초안을 불러왔습니다. 빠진 답과 잘못된 답을 확인한 뒤 등록해 주세요.');
     } catch (error) { notify(error.message + ' 직접 특징을 입력해서 등록할 수도 있습니다.'); }
     finally { setPending(''); }
   }
@@ -209,6 +226,10 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
     if (kind === '발견' && !keywords.length && !fields.description.trim()) {
       setError('소유 확인을 위해 구별되는 키워드나 기타 설명을 하나 이상 입력해 주세요. 이름·종류·색상은 공개 정보입니다.'); return;
     }
+    const canSetVerification = !item || item.is_mine;
+    if (kind === '발견' && canSetVerification && (!verificationReady || ['color','material','scratch','sticker','engraving'].some(key=>!verification.answers[key]))) {
+      setError('소유 확인용 색상·외형 재질과 부가 특징의 정답을 모두 선택해 주세요.'); return;
+    }
     setError(''); setPending('save');
     try {
       let savedImage = imagePath;
@@ -218,6 +239,10 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
         setImagePath(savedImage);
       }
       const payload = reportPayload(fields, savedImage, kind, item);
+      if (kind === '발견' && canSetVerification && verification.profile_id) {
+        payload.verification = verification;
+        if (item) payload.expected_verification_revision = verificationRevision;
+      }
       const saved = await api(item ? '/api/items/' + item.id : '/api/items', {
         method:item ? 'PUT' : 'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload),
       });
@@ -277,7 +302,9 @@ function ReportForm({kind, setKind, onBack, onSaved, notify, onBusy, item = null
         h('label', {className:'field'}, kind === '분실' ? '기타 설명 (작성자·관리자 전용)' : '기타 설명 (1차 검증 후 공개)', h('textarea', {name:'description', value:fields.description, onChange:e => setFields(prev => ({...prev, description:e.target.value})), rows:4, maxLength:3000, placeholder:kind === '분실' ? '이 설명은 작성자와 관리자만 볼 수 있어요.' : '작성자·관리자와 이 물품의 1차 검증 통과자만 볼 수 있는 설명을 적어 주세요.'})),
         h('div', {className:'form-row'}, field('작성자 *', 'author', 'text', {required:true, maxLength:50, readOnly:true}), field('연락처' + (item ? '' : ' *'), 'contact', 'text', {required:!item, maxLength:200, placeholder:'연락 가능한 이메일 등'})),
         h('p', {className:'muted'}, '연락처는 물품 상세 화면에 표시됩니다. 공개 가능한 연락용 이메일 등을 입력해 주세요.'),
-        kind === '발견' && h('div', {className:'info-box'}, '이름·종류·색상은 검색에 공개됩니다. 소유 확인은 공개 정보로 알 수 없는 키워드나 기타 설명을 포함해 자동으로 진행합니다. 재질과 비공개 특징은 검증 통과 후 공개됩니다.'),
+        kind === '발견' && (!item || item.is_mine) && h(window.OwnershipUI.Editor, {value:verification,
+          onChange:value => {verificationTouched.current = true; setVerification(value);}, disabled:Boolean(busy) || !verificationReady, required:true}),
+        kind === '발견' && h('div', {className:'info-box'}, '물품 종류와 관계없이 색상·외형 재질과 부가 특징을 선택해 소유 확인을 진행합니다. 브랜드는 확인된 경우에만 묻습니다. 사진 분석 후 자동으로 채운 정답을 확인하고 빠진 답은 직접 선택해 주세요.'),
         error && h('div', {className:'info-box error-box', role:'alert'}, error),
         h('button', {type:'submit', className:'button full', disabled:Boolean(busy) || outside}, outside ? '캠퍼스 외부 · 등록 불가' : busy === 'save' ? '저장 중…' : item ? '수정 내용 저장' : '등록하기 ↗'))));
 }

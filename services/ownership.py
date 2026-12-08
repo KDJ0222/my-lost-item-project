@@ -34,8 +34,7 @@ def item_response(item: Item, user: User | None, db) -> ItemRead:
     visible = bool(item.image_path) and private
     building = item.public_building or public_building(item.location, item.latitude, item.longitude)
     location_locked = not private and (item.location != building or item.latitude is not None or item.longitude is not None)
-    characteristics_locked = bool(not private and item.verification_profile
-                                  and item.verification_profile.profile_id == REGISTERED_PROFILE)
+    characteristics_locked = bool(not private and item.report_type == 'found' and item.verification_profile)
     return result.model_copy(update={"is_mine": owns_item(item, user),
                                     "image_path":item.image_path if visible else None,
                                     "has_image":bool(item.image_path),
