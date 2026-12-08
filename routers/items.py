@@ -1,6 +1,6 @@
 from typing import Literal
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from pydantic import ValidationError
@@ -16,7 +16,7 @@ from services.images import read_image, save_image, validate_image_path
 from services.ownership import OwnerToken, item_response, require_owner, token_hash
 from services.auth import optional_user, require_user, require_admin
 from services.campus import require_campus_coordinates
-from services.ownership_check import REGISTERED_PROFILE, configure_new, require_registered_features, sync_registered_features
+from services.ownership_check import REGISTERED_PROFILE, configure_new, require_registered_features, sync_registered_features, validate_answers
 from services.feature_values import equivalent_forms
 from services.image_access import private_access_condition
 from services.location_privacy import public_building
@@ -43,7 +43,7 @@ def list_items(
     private_access = private_access_condition(user)
     searchable_location = case((private_access, Item.location), else_=Item.public_building)
     searchable_description = case((private_access, Item.description), else_=None)
-    features_access = or_(private_access, ~Item.verification_profile.has(ItemVerification.profile_id == REGISTERED_PROFILE))
+    features_access = or_(private_access, Item.report_type != 'found', ~Item.verification_profile.has())
     searchable_color = Item.color
     searchable_material = case((features_access, Item.material), else_=None)
     if mine:
@@ -145,13 +145,15 @@ def report_item(
     data, extension, mime_type = read_image(file)
     analysis = analyze_image(data, mime_type)
     payload = fields.model_dump()
-    payload.update(analysis.model_dump())
+    payload.update(analysis.model_dump(exclude={'verification', 'brand'}))
     # Explicit user input takes precedence over AI-generated suggestions.
     for name, value in (("title", title), ("category", category), ("description", description)):
         if value is not None:
             payload[name] = value.strip()
     payload["author"] = user.display_name
     item = Item(**payload, author_user_id=user.id)
+    # The multipart endpoint has no confirmation form; retain its existing report
+    # criteria until the author confirms the AI's draft in ownership settings.
     configure_new(item, None, user)
     image_path, saved_path = save_image(data, extension, request.app.state.upload_dir)
     item.image_path = image_path
@@ -180,7 +182,7 @@ def get_item(item_id: int, user: User | None = Depends(optional_user), db: Sessi
 def create_item(data: ItemRegistration, request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
     require_campus_coordinates(data.latitude, data.longitude, required=data.report_type != "lost")
     validate_image_path(data.image_path, request.app.state.upload_dir, db, user)
-    fields = data.model_dump(exclude={"verification"})
+    fields = data.model_dump(exclude={"verification", "expected_verification_revision"})
     fields["author"] = user.display_name
     item = Item(**fields, author_user_id=user.id)
     configure_new(item, data.verification, user)
@@ -195,7 +197,7 @@ def create_item(data: ItemRegistration, request: Request, user: User = Depends(r
 @router.put("/{item_id}", response_model=ItemRead)
 def update_item(
     item_id: int,
-    data: ItemCreate,
+    data: ItemRegistration,
     request: Request,
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
@@ -212,7 +214,27 @@ def update_item(
         item.report_type == "lost" or item.latitude is not None or item.longitude is not None
     ))
     validate_image_path(data.image_path, request.app.state.upload_dir, db, user, existing_image_path=item.image_path)
-    for name, value in data.model_dump(exclude={"author", "status"}).items():
+    if data.verification:
+        require_owner(item, user)
+        if data.report_type != 'found':
+            raise HTTPException(422, '습득 신고에만 확인용 특징을 설정할 수 있습니다.')
+        validate_answers(data.verification.profile_id, data.verification.answers)
+        current = item.verification_profile
+        if data.expected_verification_revision is not None and data.expected_verification_revision != (current.revision if current else 0):
+            raise HTTPException(409, '확인용 특징이 변경되었습니다. 수정 화면을 다시 불러와 주세요.')
+        if current:
+            if current.profile_id != data.verification.profile_id or current.reference != data.verification.answers:
+                changed = db.execute(update(ItemVerification).where(
+                    ItemVerification.item_id == item_id, ItemVerification.revision == current.revision,
+                ).values(profile_id=data.verification.profile_id, reference=dict(data.verification.answers),
+                         revision=ItemVerification.revision + 1, updated_at=datetime.now(timezone.utc)))
+                if changed.rowcount != 1:
+                    raise HTTPException(409, '확인용 특징이 변경되었습니다. 수정 화면을 다시 불러와 주세요.')
+                db.expire(item, ['verification_profile'])
+        else:
+            item.verification_profile = ItemVerification(profile_id=data.verification.profile_id,
+                reference=dict(data.verification.answers), revision=1)
+    for name, value in data.model_dump(exclude={"author", "status", "verification", "expected_verification_revision"}).items():
         setattr(item, name, value)
     item.public_building = public_building(item.location, item.latitude, item.longitude)
     if not item.verification_profile or item.verification_profile.profile_id == REGISTERED_PROFILE:

@@ -14,8 +14,10 @@ class ImageAnalysis(BaseModel):
     category: str = Field(min_length=1, max_length=50)
     color: str | None = Field(default=None, max_length=50)
     material: str | None = Field(default=None, max_length=100)
+    brand: str | None = Field(default=None, max_length=80)
     description: str | None = Field(default=None, max_length=3000)
     keywords: list[Keyword] = Field(min_length=1, max_length=20)
+    verification: "VerificationDraft | None" = None
 
     @field_validator("keywords")
     @classmethod
@@ -59,8 +61,40 @@ class ItemCreate(BaseModel):
 
 class VerificationSetup(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    profile_id: Literal["earbuds", "wallet", "bag"]
+    profile_id: Literal["universal", "earbuds", "wallet", "bag"]
     answers: dict[str, StrictStr] = Field(max_length=20)
+
+    @field_validator('answers')
+    @classmethod
+    def normalize_known_brand(cls, answers, info):
+        if info.data.get('profile_id') == 'universal' and 'brand' in answers:
+            from services.ownership_check import canonical_brand
+            answers = dict(answers)
+            brand = canonical_brand(answers['brand'])
+            if brand:
+                answers['brand'] = brand
+            else:
+                del answers['brand']
+        return answers
+
+
+class VerificationDraft(VerificationSetup):
+    """AI suggestions may omit features that cannot be seen in the photo."""
+
+    @model_validator(mode="after")
+    def valid_choices(self):
+        from services.ownership_check import common_profile, profile_for
+        if self.profile_id == 'universal':
+            if 'brand' in self.answers and (not self.answers['brand'].strip() or len(self.answers['brand']) > 80):
+                raise ValueError('확인된 브랜드 이름을 80자 이내로 입력해 주세요.')
+            profile = common_profile(self.answers)
+        else:
+            profile = profile_for(self.profile_id)
+        fields = {field['id']: field for field in profile['fields']}
+        if any(key not in fields or value not in {option['value'] for option in fields[key]['options']}
+               for key, value in self.answers.items()):
+            raise ValueError('지원하는 문항과 선택지만 사용할 수 있습니다.')
+        return self
 
 
 class VerificationUpdate(VerificationSetup):
@@ -71,10 +105,12 @@ class OwnershipSubmission(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(ge=1)
     answers: dict[str, StrictStr] = Field(max_length=20)
+    choice: bool = False
 
 
 class ItemRegistration(ItemCreate):
     verification: VerificationSetup | None = None
+    expected_verification_revision: int | None = Field(default=None, ge=0)
 
 
 class CampusLocation(BaseModel):

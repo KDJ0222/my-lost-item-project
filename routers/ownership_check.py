@@ -11,7 +11,9 @@ from models import Item, ItemVerification, OwnershipAttempt, User
 from services.auth import require_admin, require_user
 from schemas import OwnershipSubmission, VerificationUpdate
 from services.ownership import item_response, owns_item, require_owner, token_hash
-from services.ownership_check import catalog, compare, questions_for, ready, utc, validate_answers
+from services.ownership_check import COMMON_PROFILE, catalog, common_check_ready, common_profile, compare, questions_for, ready, suggest_verification, utc, validate_answers
+from services.gemini import analyze_image
+from services.images import stored_image_file
 
 router = APIRouter(tags=["ownership"])
 ATTEMPT_LIMIT = 5
@@ -36,7 +38,8 @@ def settings_response(item):
     return {"item_id": item.id, "revision": profile.revision if profile else 0,
             "profile_id": profile.profile_id if profile else "",
             "answers": {key: value for key, value in profile.reference.items() if not key.startswith('_')} if profile else {},
-            "profile": questions_for(profile) if profile else None}
+            "profile": questions_for(profile) if profile else None,
+            "suggested_verification": suggest_verification(item) if not profile or profile.profile_id != COMMON_PROFILE else None}
 
 
 def attempt_response(attempt):
@@ -94,19 +97,46 @@ def save_settings(item_id: int, data: VerificationUpdate, response: Response, us
     return settings_response(item)
 
 
+@router.post("/api/items/{item_id}/ownership/suggestion")
+def suggest_from_photo(item_id: int, request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
+    item = item_or_404(db, item_id)
+    require_owner(item, user)
+    if item.report_type != 'found' or not item.image_path:
+        raise HTTPException(422, '등록된 습득 물품 사진이 필요합니다.')
+    path = stored_image_file(item.image_path, request.app.state.upload_dir)
+    if not path.is_file():
+        raise HTTPException(404, '등록된 사진을 찾을 수 없습니다.')
+    mime = {'.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp'}[path.suffix.lower()]
+    analysis = analyze_image(path.read_bytes(), mime)
+    return suggest_verification(analysis)
+
+
 @router.get("/api/items/{item_id}/ownership/challenge")
-def challenge(item_id: int, response: Response, user: User = Depends(require_user), db: Session = Depends(get_db)):
+def challenge(item_id: int, response: Response, choice: bool = False, user: User = Depends(require_user), db: Session = Depends(get_db)):
     item = item_or_404(db, item_id)
     available(item)
     config = item.verification_profile
     profile = questions_for(config)
     if profile is None:
         raise HTTPException(409, "등록된 확인용 특징을 다시 설정해야 합니다.")
+    requires_setup = config.profile_id == COMMON_PROFILE and not common_check_ready(config.reference)
+    if choice and config.profile_id != COMMON_PROFILE:
+        draft = suggest_verification(item)
+        profile = common_profile(draft['answers'])
+        requires_setup = True
+        if draft:
+            try:
+                validate_answers(draft['profile_id'], draft['answers'])
+                requires_setup = not common_check_ready(draft['answers'])
+            except HTTPException:
+                pass
+        profile = profile or {'id': '', 'fields': []}
     response.headers["Cache-Control"] = "no-store"
     visible = item_response(item, user, db)
     return {"item_id": item.id, "title": item.title, "location": visible.location,
             "building": visible.building, "location_locked": visible.location_locked,
-            "profile_id": config.profile_id, "revision": config.revision, "fields": profile["fields"],
+            "profile_id": profile['id'], "revision": config.revision, "fields": profile["fields"],
+            "requires_setup": requires_setup,
             "max_attempts": ATTEMPT_LIMIT, "window_minutes": 15}
 
 
@@ -125,7 +155,17 @@ def check(item_id: int, data: OwnershipSubmission, request: Request, response: R
     config = item.verification_profile
     if data.revision != config.revision:
         raise HTTPException(409, "확인용 특징이 변경되었습니다. 질문을 다시 불러온 뒤 선택해 주세요.")
-    verdict = compare(config.profile_id, config.reference, data.answers)
+    if data.choice and config.profile_id != COMMON_PROFILE:
+        draft = suggest_verification(item)
+        try:
+            if not draft:
+                raise HTTPException(409)
+            validate_answers(draft['profile_id'], draft['answers'])
+        except HTTPException:
+            raise HTTPException(409, '등록자가 선택형 확인용 특징을 확인한 뒤 검증할 수 있습니다.') from None
+        verdict = compare(draft['profile_id'], draft['answers'], data.answers)
+    else:
+        verdict = compare(config.profile_id, config.reference, data.answers)
     now = datetime.now(timezone.utc)
     claimant = token_hash("account:" + str(user.id))
     address = token_hash(request.client.host if request.client else "unknown")

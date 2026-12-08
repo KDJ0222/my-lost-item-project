@@ -1,6 +1,17 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {items,evaluate,demoAnswers} = require('../static/js/ownership-check.js');
+const catalog = require('../resources/ownership-questions.json');
+
+test('legacy demo question templates remain compatible', () => {
+  assert.deepEqual(catalog.profiles.filter(profile=>profile.id!=='universal').map(({id,fields})=>({id,fields})),
+    JSON.parse(JSON.stringify(items.map(({id,fields})=>({id,fields})))));
+});
+
+test('common questions apply without a category, shape, keyring or unidentified brand', () => {
+  assert.deepEqual(catalog.profiles.find(profile=>profile.id==='universal').fields.map(field=>field.id),
+    ['color','material','scratch','sticker','engraving']);
+});
 
 for (const item of items) {
   test(`${item.id}: all answers matching lead to second-stage eligibility, not ownership approval`, () => {

@@ -527,6 +527,291 @@
           "hint": ""
         }
       ]
+    },
+    {
+      "id": "universal",
+      "label": "공통 소유 확인 문항",
+      "fields": [
+        {
+          "id": "color",
+          "label": "주된 색상은 무엇인가요?",
+          "options": [
+            {
+              "value": "pink",
+              "label": "분홍색",
+              "color": "#ef99b9"
+            },
+            {
+              "value": "red",
+              "label": "빨간색",
+              "color": "#d96964"
+            },
+            {
+              "value": "yellow",
+              "label": "노란색",
+              "color": "#e8c956"
+            },
+            {
+              "value": "sky",
+              "label": "하늘색",
+              "color": "#91c6e1"
+            },
+            {
+              "value": "white",
+              "label": "흰색",
+              "color": "#fff"
+            },
+            {
+              "value": "black",
+              "label": "검정색",
+              "color": "#303b36"
+            },
+            {
+              "value": "navy",
+              "label": "남색",
+              "color": "#405677"
+            },
+            {
+              "value": "purple",
+              "label": "보라색",
+              "color": "#ad97c6"
+            },
+            {
+              "value": "green",
+              "label": "초록색",
+              "color": "#80a78d"
+            },
+            {
+              "value": "brown",
+              "label": "갈색",
+              "color": "#a68062"
+            },
+            {
+              "value": "gray",
+              "label": "회색",
+              "color": "#b6bfbb"
+            },
+            {
+              "value": "blue",
+              "label": "파란색",
+              "color": "#5084c7"
+            },
+            {
+              "value": "orange",
+              "label": "주황색",
+              "color": "#e49a55"
+            },
+            {
+              "value": "silver",
+              "label": "은색",
+              "color": "#c7ccd0"
+            },
+            {
+              "value": "gold",
+              "label": "금색",
+              "color": "#c6a55c"
+            },
+            {
+              "value": "transparent",
+              "label": "투명",
+              "color": "#f4f8f5"
+            },
+            {
+              "value": "mixed",
+              "label": "여러 색상"
+            },
+            {
+              "value": "other",
+              "label": "기타"
+            },
+            {
+              "value": "unknown",
+              "label": "확인 불가"
+            }
+          ],
+          "kind": "core",
+          "hint": "물품 겉면에서 가장 넓은 부분의 색상을 선택해 주세요."
+        },
+        {
+          "id": "material",
+          "label": "외형 재질은 무엇인가요?",
+          "options": [
+            {
+              "value": "silicone",
+              "label": "실리콘"
+            },
+            {
+              "value": "plastic",
+              "label": "플라스틱"
+            },
+            {
+              "value": "leather",
+              "label": "가죽"
+            },
+            {
+              "value": "synthetic",
+              "label": "인조가죽"
+            },
+            {
+              "value": "metal",
+              "label": "금속"
+            },
+            {
+              "value": "fabric",
+              "label": "천·패브릭"
+            },
+            {
+              "value": "nylon",
+              "label": "나일론"
+            },
+            {
+              "value": "polyester",
+              "label": "폴리에스터"
+            },
+            {
+              "value": "canvas",
+              "label": "캔버스"
+            },
+            {
+              "value": "ceramic",
+              "label": "도자기"
+            },
+            {
+              "value": "glass",
+              "label": "유리"
+            },
+            {
+              "value": "wood",
+              "label": "나무"
+            },
+            {
+              "value": "paper",
+              "label": "종이"
+            },
+            {
+              "value": "rubber",
+              "label": "고무"
+            },
+            {
+              "value": "stone",
+              "label": "돌·석재"
+            },
+            {
+              "value": "other",
+              "label": "기타"
+            },
+            {
+              "value": "unknown",
+              "label": "확인 불가"
+            }
+          ],
+          "kind": "core",
+          "hint": "보호 케이스가 있다면 이를 포함한 바깥쪽 재질을 선택해 주세요."
+        },
+        {
+          "id": "scratch",
+          "label": "눈에 띄는 스크래치가 있나요?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "있어요"
+            },
+            {
+              "value": "no",
+              "label": "없어요"
+            },
+            {
+              "value": "unknown",
+              "label": "확인 불가"
+            }
+          ],
+          "kind": "additional",
+          "hint": "작은 생활 흠집은 기억과 다를 수 있어 부가 특징으로 비교해요."
+        },
+        {
+          "id": "sticker",
+          "label": "스티커가 붙어 있나요?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "있어요"
+            },
+            {
+              "value": "no",
+              "label": "없어요"
+            },
+            {
+              "value": "unknown",
+              "label": "확인 불가"
+            }
+          ],
+          "kind": "additional",
+          "hint": ""
+        },
+        {
+          "id": "engraving",
+          "label": "각인된 글자나 문구가 있나요?",
+          "options": [
+            {
+              "value": "yes",
+              "label": "있어요"
+            },
+            {
+              "value": "no",
+              "label": "없어요"
+            },
+            {
+              "value": "unknown",
+              "label": "확인 불가"
+            }
+          ],
+          "kind": "additional",
+          "hint": "문구의 내용 대신 각인 유무를 선택해 주세요."
+        }
+      ]
     }
+  ],
+  "common_profile_id": "universal",
+  "brand_groups": [
+    [
+      "애플",
+      "삼성",
+      "소니",
+      "보스",
+      "LG",
+      "샤오미"
+    ],
+    [
+      "루이비통",
+      "구찌",
+      "코치",
+      "프라다",
+      "디올",
+      "샤넬"
+    ],
+    [
+      "나이키",
+      "아디다스",
+      "노스페이스",
+      "뉴발란스",
+      "휠라",
+      "푸마"
+    ],
+    [
+      "락앤락",
+      "스탠리",
+      "써모스",
+      "타파웨어",
+      "코멕스",
+      "텀스"
+    ],
+    [
+      "모나미",
+      "제트스트림",
+      "파이롯트",
+      "라미",
+      "파버카스텔",
+      "스테들러"
+    ]
   ]
 }
